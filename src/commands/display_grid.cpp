@@ -34,8 +34,6 @@ void run() {
     Serial.println("Display: pixel test failed.");
   }
 }
+// Automatically registered; no central declaration or list entry is needed.
+const CommandHandler handler{"grid", CommandTarget::Display, run};
 }  // namespace
-
-namespace CommandHandlers {
-const CommandHandler displayGrid = {"grid", CommandTarget::Display, run, nullptr};
-}  // namespace CommandHandlers

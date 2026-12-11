@@ -11,8 +11,6 @@ void run() {
     Serial.println("Display: could not turn off.");
   }
 }
+// Automatically registered; no central declaration or list entry is needed.
+const CommandHandler handler{"dark", CommandTarget::Display, run};
 }  // namespace
-
-namespace CommandHandlers {
-const CommandHandler displayOff = {"dark", CommandTarget::Display, run, nullptr};
-}  // namespace CommandHandlers

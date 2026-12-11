@@ -30,8 +30,6 @@ void run() {
     Serial.println("Display: could not show Hello World.");
   }
 }
+// Automatically registered; no central declaration or list entry is needed.
+const CommandHandler handler{"hello", CommandTarget::Display, run};
 }  // namespace
-
-namespace CommandHandlers {
-const CommandHandler displayHello = {"hello", CommandTarget::Display, run, nullptr};
-}  // namespace CommandHandlers

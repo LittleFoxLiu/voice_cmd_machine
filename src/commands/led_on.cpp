@@ -25,8 +25,6 @@ void update() {
     lastBlinkTime = now;
   }
 }
+// Automatically registered; no central declaration or list entry is needed.
+const CommandHandler handler{"on", CommandTarget::LED, run, update};
 }  // namespace
-
-namespace CommandHandlers {
-const CommandHandler ledOn = {"on", CommandTarget::LED, run, update};
-}  // namespace CommandHandlers

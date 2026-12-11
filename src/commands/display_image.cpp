@@ -34,8 +34,6 @@ void run() {
     Serial.println("Display: bitmap test failed.");
   }
 }
+// Automatically registered; no central declaration or list entry is needed.
+const CommandHandler handler{"image", CommandTarget::Display, run};
 }  // namespace
-
-namespace CommandHandlers {
-const CommandHandler displayImage = {"image", CommandTarget::Display, run, nullptr};
-}  // namespace CommandHandlers

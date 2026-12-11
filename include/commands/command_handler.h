@@ -2,22 +2,23 @@
 
 // Commands replace only the active command for their own hardware target.
 enum class CommandTarget { LED, Display, Count };
+using CommandCallback = void (*)();
 
 struct CommandHandler {
   const char *name;
   CommandTarget target;
-  void (*execute)();
-  // Optional non-blocking work for a command that continues across loop calls.
-  void (*update)();
-};
+  CommandCallback execute;
+  CommandCallback update;
 
-namespace CommandHandlers {
-// Add a handler declaration here and register it in src/commands.cpp.
-extern const CommandHandler ledOn;
-extern const CommandHandler ledOff;
-extern const CommandHandler displayFull;
-extern const CommandHandler displayHello;
-extern const CommandHandler displayOff;
-extern const CommandHandler displayGrid;
-extern const CommandHandler displayImage;
-}  // namespace CommandHandlers
+  // Define one const handler at namespace scope in the command's own .cpp file.
+  // Its constructor registers it automatically before setup(), without running
+  // the command or touching hardware. Omit onUpdate for a one-shot command.
+  CommandHandler(const char *commandName, CommandTarget commandTarget,
+                 CommandCallback onExecute, CommandCallback onUpdate = nullptr);
+  CommandHandler(const CommandHandler &) = delete;
+  CommandHandler &operator=(const CommandHandler &) = delete;
+
+ private:
+  const CommandHandler *next = nullptr;
+  friend void executeCommand(const char *command);
+};

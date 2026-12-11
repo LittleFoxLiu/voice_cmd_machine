@@ -8,7 +8,7 @@
 namespace {
 void run() {
   Adafruit_GFX *screen = getDisplayGraphics();
-  // These OLED commands are shared by SSD1306 and SH1106 controllers.
+  // SH1106 display mode, brightness, and power commands.
   const uint8_t commands[] = {
       0xA6,        // Normal (not inverted) display.
       0x81, 0xFF,  // Maximum contrast/brightness.
@@ -21,8 +21,6 @@ void run() {
   }
   screen->fillScreen(1);  // Keep the local graphics buffer consistent.
 }
+// Automatically registered; no central declaration or list entry is needed.
+const CommandHandler handler{"full", CommandTarget::Display, run};
 }  // namespace
-
-namespace CommandHandlers {
-const CommandHandler displayFull = {"full", CommandTarget::Display, run, nullptr};
-}  // namespace CommandHandlers
