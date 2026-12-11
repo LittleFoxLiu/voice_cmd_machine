@@ -9,11 +9,13 @@ void setup() {
   initializeInput(executeCommand);
   initializeLED();
 
-  initializeDisplay();
+  if (initializeDisplay()) {
+    executeCommand("full");
+  }
 }
 
 void loop() {
   handleInput();
-  blinkLED();
+  updateCommands();
   delay(1);
 }
