@@ -1,12 +1,15 @@
 #include <Arduino.h>
 
 #include "commands.h"
-#include "input/input.h"
+#include "input/microphone_input.h"
+#include "input/serial_input.h"
 #include "output/led.h"
 #include "output/monitor.h"
 
 void setup() {
-  initializeInput(executeCommand);
+  // Start serial first so microphone initialization can print diagnostics.
+  initializeSerialInput();
+  initializeMicrophoneInput();
   initializeLED();
 
   if (initializeDisplay()) {
@@ -15,7 +18,8 @@ void setup() {
 }
 
 void loop() {
-  handleInput();
+  handleSerialInput();
+  handleMicrophoneInput();
   updateCommands();
   delay(1);
 }
