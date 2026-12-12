@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 #include <ESP_I2S.h>
-#include <math.h>
+#include <limits.h>
 
 #include "commands.h"
 
@@ -13,9 +13,15 @@ constexpr size_t READ_FRAMES = 0x0100;
 constexpr uint8_t MAX_READS_PER_LOOP = 0x02;
 constexpr int32_t PCM16_DIVISOR = 0x00010000;
 constexpr unsigned long REPORT_INTERVAL_MS = 0x03E8;
+constexpr uint64_t CALIBRATION_FRAMES =
+    static_cast<uint64_t>(Config::SAMPLE_RATE_HZ) *
+    Config::BACKGROUND_CALIBRATION_MS / 0x03E8;
+// A completely silent calibration still needs a nonzero comparison threshold.
+constexpr float MINIMUM_BACKGROUND_PEAK = 1.0f;
 
-static_assert(Config::QUIET_THRESHOLD_RMS < Config::LOUD_THRESHOLD_RMS,
-              "The quiet threshold must be lower than the loud threshold.");
+static_assert(Config::LOUD_PEAK_MULTIPLIER > 1.0f,
+              "The loud peak multiplier must be greater than one.");
+static_assert(CALIBRATION_FRAMES > 0, "Background calibration must capture audio.");
 
 // Two 32-bit slots give the INMP441 its required 64 SCK pulses per frame.
 // L/R is wired to GND, so only the left sample is used for loudness detection.
@@ -25,72 +31,89 @@ struct StereoFrame {
 };
 static_assert(sizeof(StereoFrame) == 0x08, "Unexpected I2S frame layout.");
 
+enum class SoundState { Quiet, Loud };
+
 I2SClass microphone;
 StereoFrame frames[READ_FRAMES];
 bool microphoneReady = false;
 bool warmupComplete = false;
 unsigned long startedAt = 0;
 int64_t sampleSum = 0;
-uint64_t sampleSquares = 0;
+int32_t sampleMinimum = INT32_MAX;
+int32_t sampleMaximum = INT32_MIN;
 size_t sampleCount = 0;
-float lastRms = 0;
-bool armed = true;
-bool trackingQuiet = false;
+float lastPeak = 0;
+float backgroundPeak = 0;
+float loudThreshold = 0;
+uint64_t calibrationFrames = 0;
+bool backgroundCalibrated = false;
+SoundState soundState = SoundState::Quiet;
 bool quietOffSubmitted = false;
 unsigned long quietSince = 0;
-unsigned long lastTrigger = 0;
 unsigned long lastLevelReport = 0;
 unsigned long lastErrorReport = 0;
 bool errorReported = false;
 
 void resetWindow() {
   sampleSum = 0;
-  sampleSquares = 0;
+  sampleMinimum = INT32_MAX;
+  sampleMaximum = INT32_MIN;
   sampleCount = 0;
 }
 
 void evaluateWindow(unsigned long now) {
   const double mean = static_cast<double>(sampleSum) / sampleCount;
-  const double meanSquare = static_cast<double>(sampleSquares) / sampleCount;
-  const double variance = meanSquare - mean * mean;
-  // Removing DC offset prevents a constant bias from looking like loud sound.
-  lastRms = static_cast<float>(sqrt(variance > 0 ? variance : 0));
+  // Maximum absolute deviation from the mean: detect either waveform polarity
+  // without treating a constant electrical offset as sound. No RMS or variance.
+  const double positivePeak = sampleMaximum - mean;
+  const double negativePeak = mean - sampleMinimum;
+  lastPeak = static_cast<float>(positivePeak > negativePeak ? positivePeak : negativePeak);
+  const size_t capturedFrames = sampleCount;
   resetWindow();
 
-  // Track quiet even while armed, so the display can sleep without a prior clap.
-  if (lastRms <= Config::QUIET_THRESHOLD_RMS) {
-    if (!trackingQuiet) {
+  if (!backgroundCalibrated) {
+    if (lastPeak > backgroundPeak) {
+      backgroundPeak = lastPeak;
+    }
+    // Count captured samples, so empty reads cannot complete calibration.
+    calibrationFrames += capturedFrames;
+    if (calibrationFrames >= CALIBRATION_FRAMES) {
+      const float referencePeak = backgroundPeak > MINIMUM_BACKGROUND_PEAK
+                                      ? backgroundPeak : MINIMUM_BACKGROUND_PEAK;
+      loudThreshold = referencePeak * Config::LOUD_PEAK_MULTIPLIER;
+      backgroundCalibrated = true;
+      soundState = SoundState::Quiet;
       quietSince = now;
-      trackingQuiet = true;
+      Serial.printf("INMP441: background peak %.1f; loud threshold %.1f.\n",
+                    backgroundPeak, loudThreshold);
     }
-    if (!armed && now - quietSince >= Config::QUIET_REARM_MS &&
-        now - lastTrigger >= Config::TRIGGER_COOLDOWN_MS) {
-      armed = true;
-    }
-    if (!quietOffSubmitted &&
-        now - quietSince >= Config::QUIET_DISPLAY_OFF_MS) {
-      quietOffSubmitted = true;
-      // Reuse the display command; this module only decides when to call it.
-      executeCommand("dark");
-      Serial.println("Microphone: quiet timeout; display off.");
-    }
-  } else {
-    trackingQuiet = false;
-    quietOffSubmitted = false;
+    return;
   }
 
-  if (armed && lastRms >= Config::LOUD_THRESHOLD_RMS) {
-    armed = false;
-    trackingQuiet = false;
-    lastTrigger = now;
-    // Use the same dispatcher as serial input. This input file owns detection;
-    // the automatically registered ahh command owns the OLED output.
-    executeCommand("ahh");
+  // One threshold classifies every window as either quiet or loud.
+  const SoundState nextState = lastPeak > loudThreshold
+                                   ? SoundState::Loud : SoundState::Quiet;
+  if (nextState != soundState) {
+    soundState = nextState;
+    if (soundState == SoundState::Loud) {
+      quietOffSubmitted = false;
+      executeCommand("ahh");
+    } else {
+      quietSince = now;
+    }
+  }
+
+  if (soundState == SoundState::Quiet && !quietOffSubmitted &&
+      now - quietSince >= Config::QUIET_DISPLAY_OFF_MS) {
+    quietOffSubmitted = true;
+    executeCommand("dark");
+    Serial.println("Microphone: quiet timeout; display off.");
   }
 
   if (Config::LOG_LEVELS && now - lastLevelReport >= REPORT_INTERVAL_MS) {
-    Serial.printf("Microphone RMS: %.1f (trigger %u).\n",
-                  lastRms, Config::LOUD_THRESHOLD_RMS);
+    Serial.printf("Microphone peak: %.1f; background: %.1f; threshold: %.1f; %s.\n",
+                  lastPeak, backgroundPeak, loudThreshold,
+                  soundState == SoundState::Loud ? "loud" : "quiet");
     lastLevelReport = now;
   }
 }
@@ -113,15 +136,20 @@ bool initializeMicrophoneInput() {
   startedAt = millis();
   warmupComplete = false;
   resetWindow();
-  lastRms = 0;
-  armed = true;
-  trackingQuiet = false;
+  lastPeak = 0;
+  backgroundPeak = 0;
+  loudThreshold = 0;
+  calibrationFrames = 0;
+  backgroundCalibrated = false;
+  soundState = SoundState::Quiet;
   quietOffSubmitted = false;
-  lastTrigger = startedAt;
+  quietSince = startedAt;
   lastLevelReport = startedAt;
   errorReported = false;
   microphoneReady = true;
   Serial.println("INMP441 input initialized: SD=GPIO5, SCK=GPIO6, WS=GPIO7, left channel.");
+  Serial.printf("INMP441: keep surroundings quiet for %lu ms of background calibration after warmup.\n",
+                Config::BACKGROUND_CALIBRATION_MS);
   return true;
 }
 
@@ -159,10 +187,15 @@ void handleMicrophoneInput() {
     const size_t frameCount = bytesRead / sizeof(StereoFrame);
     for (size_t frame = 0; frame < frameCount; ++frame) {
       // INMP441's signed 24-bit sample occupies the high bits of a 32-bit slot.
-      // Scale to 16-bit amplitude for an easy-to-adjust RMS threshold.
+      // Scale to 16-bit amplitude for comparison against the initial background peak.
       const int32_t sample = frames[frame].left / PCM16_DIVISOR;
       sampleSum += sample;
-      sampleSquares += static_cast<int64_t>(sample) * sample;
+      if (sample < sampleMinimum) {
+        sampleMinimum = sample;
+      }
+      if (sample > sampleMaximum) {
+        sampleMaximum = sample;
+      }
       if (++sampleCount == WINDOW_FRAMES) {
         evaluateWindow(millis());
       }
@@ -170,6 +203,6 @@ void handleMicrophoneInput() {
   }
 }
 
-float getMicrophoneRms() {
-  return lastRms;
+float getMicrophonePeak() {
+  return lastPeak;
 }
