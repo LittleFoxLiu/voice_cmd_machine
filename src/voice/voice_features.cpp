@@ -67,29 +67,38 @@ void Extractor::fft() {
   }
 }
 
+bool Extractor::extractFrame(const int16_t *pcm, size_t sampleCount, size_t oldest,
+                             size_t frame, float *features, size_t featureCount) {
+  if (pcm == nullptr || features == nullptr || sampleCount != SAMPLE_COUNT ||
+      oldest >= SAMPLE_COUNT || frame >= FRAME_COUNT || featureCount != MEL_BINS) return false;
+  memset(real_, 0, sizeof(real_));
+  memset(imag_, 0, sizeof(imag_));
+  for (size_t i = 0; i < FRAME_LENGTH; ++i) {
+    const size_t index = (oldest + frame * FRAME_STEP + i) % SAMPLE_COUNT;
+    real_[i] = (pcm[index] / PCM_SCALE) * window_[i];
+  }
+  fft();
+  float energies[MEL_BINS] = {};
+  for (size_t bin = 0; bin <= FFT_SIZE / 2; ++bin) {
+    const float power = real_[bin] * real_[bin] + imag_[bin] * imag_[bin];
+    for (size_t slot = 0; slot < 2; ++slot) {
+      const int8_t index = melIndex_[bin][slot];
+      if (index >= 0) energies[static_cast<size_t>(index)] += power * melWeight_[bin][slot];
+    }
+  }
+  for (size_t mel = 0; mel < MEL_BINS; ++mel) {
+    features[mel] = logf(energies[mel] > LOG_FLOOR ? energies[mel] : LOG_FLOOR);
+  }
+  return true;
+}
+
 bool Extractor::extract(const int16_t *pcm, size_t sampleCount, size_t oldest,
                         float *features, size_t featureCount) {
   if (pcm == nullptr || features == nullptr || sampleCount != SAMPLE_COUNT ||
       oldest >= SAMPLE_COUNT || featureCount != FEATURE_COUNT) return false;
   for (size_t frame = 0; frame < FRAME_COUNT; ++frame) {
-    memset(real_, 0, sizeof(real_));
-    memset(imag_, 0, sizeof(imag_));
-    for (size_t i = 0; i < FRAME_LENGTH; ++i) {
-      const size_t index = (oldest + frame * FRAME_STEP + i) % SAMPLE_COUNT;
-      real_[i] = (pcm[index] / PCM_SCALE) * window_[i];
-    }
-    fft();
-    float energies[MEL_BINS] = {};
-    for (size_t bin = 0; bin <= FFT_SIZE / 2; ++bin) {
-      const float power = real_[bin] * real_[bin] + imag_[bin] * imag_[bin];
-      for (size_t slot = 0; slot < 2; ++slot) {
-        const int8_t index = melIndex_[bin][slot];
-        if (index >= 0) energies[static_cast<size_t>(index)] += power * melWeight_[bin][slot];
-      }
-    }
-    for (size_t mel = 0; mel < MEL_BINS; ++mel) {
-      features[frame * MEL_BINS + mel] = logf(energies[mel] > LOG_FLOOR ? energies[mel] : LOG_FLOOR);
-    }
+    if (!extractFrame(pcm, sampleCount, oldest, frame,
+                      features + frame * MEL_BINS, MEL_BINS)) return false;
   }
   return true;
 }

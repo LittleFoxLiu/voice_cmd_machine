@@ -23,6 +23,9 @@ class Extractor {
   // oldest is the index of the oldest sample in a full circular PCM16 window.
   bool extract(const int16_t *pcm, size_t sampleCount, size_t oldest,
                float *features, size_t featureCount);
+  // Extract one row using the exact same arithmetic as a full window.
+  bool extractFrame(const int16_t *pcm, size_t sampleCount, size_t oldest,
+                    size_t frame, float *features, size_t featureCount);
  private:
   void fft();
   float window_[FRAME_LENGTH];

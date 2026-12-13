@@ -18,6 +18,8 @@
 #include "control/microphone_control.h"
 #include "voice/generated/voice_model_data.h"
 #include "voice/voice_features.h"
+#include "voice/voice_feature_cache.h"
+#include "voice/voice_window.h"
 #include "voice/voice_model_config.h"
 
 namespace {
@@ -26,6 +28,12 @@ namespace Config = VoiceModelConfig;
 namespace Features = VoiceFeatures;
 constexpr size_t MAX_LABELS = 0x20;
 constexpr size_t MAX_MODEL_BYTES = 300 * 1024;
+// Retain one hop beyond the model window so grid alignment never reads samples
+// already overwritten by the newest capture chunk.
+constexpr size_t RING_SAMPLE_COUNT = Features::ALIGNED_RING_SAMPLES;
+static_assert(Config::INFERENCE_STEP_SAMPLES > 0 &&
+              Config::INFERENCE_STEP_SAMPLES % Features::FRAME_STEP == 0,
+              "Inference cadence must align with the feature hop.");
 
 bool initialized = false;
 bool attempted = false;
@@ -34,7 +42,7 @@ uint8_t *arena = nullptr;
 int16_t *ring = nullptr;
 int16_t *snapshot = nullptr;
 float *features = nullptr;
-Features::Extractor *extractor = nullptr;
+Features::WindowFeatureCache *extractor = nullptr;
 tflite::MicroInterpreter *interpreter = nullptr;
 tflite::MicroMutableOpResolver<6> resolver;
 TfLiteTensor *input = nullptr;
@@ -46,11 +54,12 @@ bool jobBusy = false;
 uint32_t captureEpoch = 0, jobEpoch = 0, resultEpoch = 0;
 bool resultReady = false, resultOk = false;
 unsigned long resultAt = 0, jobAt = 0;
-uint32_t audioSamples = 0, jobSamples = 0, resultSamples = 0;
+uint32_t audioSamples = 0, jobSamples = 0, resultSamples = 0, resultComputedFrames = 0;
 VoicePrediction result = {};
 VoicePrediction publicPrediction = {};
 bool publicReady = false;
-size_t writeIndex = 0, filledSamples = 0, newSamples = 0;
+Features::AlignedPcmWindow audioWindow;
+uint64_t scheduledEnd = 0, jobWindowStart = 0;
 int candidate = -1, lastDispatched = -1;
 uint8_t confirmations = 0;
 bool hasDispatched = false;
@@ -84,7 +93,8 @@ bool failInitialization(const char *message) {
 }
 
 void resetCapture() {
-  writeIndex = filledSamples = newSamples = 0;
+  audioWindow.reset(ring);
+  scheduledEnd = 0;
   candidate = lastDispatched = -1;
   confirmations = 0;
   publicReady = false;
@@ -97,11 +107,16 @@ void resetCapture() {
 // This task never dispatches commands or writes application serial messages.
 // The main Arduino loop keeps draining I2S while inference runs on the C3.
 void inferenceWorker(void *) {
+  uint32_t cacheEpoch = UINT32_MAX;
   for (;;) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     VoicePrediction prediction = {};
     const int64_t started = esp_timer_get_time();
-    bool ok = extractor->extract(snapshot, Features::SAMPLE_COUNT, 0,
+    if (cacheEpoch != jobEpoch) {
+      extractor->reset();
+      cacheEpoch = jobEpoch;
+    }
+    bool ok = extractor->extract(snapshot, Features::SAMPLE_COUNT, jobWindowStart,
                                  features, Features::FEATURE_COUNT);
     prediction.feature_us = static_cast<uint32_t>(esp_timer_get_time() - started);
     if (ok) {
@@ -136,6 +151,7 @@ void inferenceWorker(void *) {
     resultOk = ok;
     resultAt = jobAt;
     resultSamples = jobSamples;
+    resultComputedFrames = static_cast<uint32_t>(extractor->computedFrames());
     resultReady = true;
     jobBusy = false;
     portEXIT_CRITICAL(&resultLock);
@@ -181,9 +197,9 @@ bool voice_model_init() {
 
   const uint32_t heapBefore = ESP.getFreeHeap();
   arena = static_cast<uint8_t *>(heap_caps_aligned_alloc(16, Data::tensor_arena_bytes, MALLOC_CAP_8BIT));
-  ring = static_cast<int16_t *>(heap_caps_malloc(Features::SAMPLE_COUNT * sizeof(int16_t), MALLOC_CAP_8BIT));
+  ring = static_cast<int16_t *>(heap_caps_malloc(RING_SAMPLE_COUNT * sizeof(int16_t), MALLOC_CAP_8BIT));
   snapshot = static_cast<int16_t *>(heap_caps_malloc(Features::SAMPLE_COUNT * sizeof(int16_t), MALLOC_CAP_8BIT));
-  extractor = new (std::nothrow) Features::Extractor();
+  extractor = new (std::nothrow) Features::WindowFeatureCache();
   features = new (std::nothrow) float[Features::FEATURE_COUNT];
   if (!arena || !ring || !snapshot || !extractor || !features)
     return failInitialization("not enough contiguous RAM for inference buffers");
@@ -209,6 +225,7 @@ bool voice_model_init() {
   if (xTaskCreate(inferenceWorker, "voice_infer", Config::WORKER_STACK_BYTES,
                   nullptr, tskIDLE_PRIORITY + 1, &worker) != pdPASS)
     return failInitialization("could not start the inference worker");
+  audioWindow.reset(ring);
   initialized = true;
   Serial.printf("Voice: %u labels, model %u bytes, arena %u/%u bytes, heap %u -> %u, largest block %u.\n",
                 Data::label_count, Data::model_size, static_cast<unsigned>(interpreter->arena_used_bytes()),
@@ -230,25 +247,30 @@ void voice_model_process_audio(const int16_t *samples, size_t count) {
   if (paused) { resetCapture(); paused = false; }
   if (!samples || count == 0) return;
   audioSamples += static_cast<uint32_t>(count);
-  for (size_t i = 0; i < count; ++i) {
-    ring[writeIndex] = samples[i];
-    writeIndex = (writeIndex + 1) % Features::SAMPLE_COUNT;
-    if (filledSamples < Features::SAMPLE_COUNT) ++filledSamples;
-    ++newSamples;
-  }
-  if (filledSamples < Features::SAMPLE_COUNT || newSamples < Config::INFERENCE_STEP_SAMPLES) return;
+  if (!audioWindow.append(samples, count)) return;
+  Features::WindowPosition position;
+  if (!audioWindow.position(&position) ||
+      (scheduledEnd != 0 && position.end - scheduledEnd < Config::INFERENCE_STEP_SAMPLES)) return;
   bool schedule = false;
   portENTER_CRITICAL(&resultLock);
-  if (!jobBusy) {
-    jobBusy = true; jobEpoch = captureEpoch; jobAt = millis(); jobSamples = audioSamples; schedule = true;
+  // Preserve the result mailbox until the main loop has consumed it.
+  if (!jobBusy && !resultReady) {
+    jobBusy = true; jobEpoch = captureEpoch;
+    jobAt = millis() - static_cast<unsigned long>(position.lag * 0x03E8 / Features::SAMPLE_RATE);
+    jobSamples = audioSamples - static_cast<uint32_t>(position.lag);
+    jobWindowStart = position.start;
+    schedule = true;
   }
   portEXIT_CRITICAL(&resultLock);
   if (!schedule) return;
   // Only this loop writes ring; the worker reads a stable separate snapshot.
-  const size_t tail = Features::SAMPLE_COUNT - writeIndex;
-  memcpy(snapshot, ring + writeIndex, tail * sizeof(int16_t));
-  memcpy(snapshot + tail, ring, writeIndex * sizeof(int16_t));
-  newSamples = 0;
+  if (!audioWindow.copyLatest(snapshot, Features::SAMPLE_COUNT)) {
+    portENTER_CRITICAL(&resultLock);
+    jobBusy = false;
+    portEXIT_CRITICAL(&resultLock);
+    return;
+  }
+  scheduledEnd = position.end;
   xTaskNotifyGive(worker);
 }
 
@@ -259,22 +281,23 @@ void voice_model_poll() {
   bool ready = false, ok = false;
   uint32_t epoch = 0;
   unsigned long at = 0;
-  uint32_t sampleEnd = 0;
+  uint32_t sampleEnd = 0, computedFrames = 0;
   portENTER_CRITICAL(&resultLock);
   if (resultReady) {
-    prediction = result; ready = true; ok = resultOk; epoch = resultEpoch; at = resultAt; sampleEnd = resultSamples;
+    prediction = result; ready = true; ok = resultOk; epoch = resultEpoch; at = resultAt; sampleEnd = resultSamples; computedFrames = resultComputedFrames;
     resultReady = false;
   }
   portEXIT_CRITICAL(&resultLock);
   const unsigned long now = millis();
   if (!ready || epoch != captureEpoch) return;
   if (VOICE_BENCHMARK) {
-    Serial.printf("BENCH sample_end=%lu age_ms=%lu feature_us=%lu inference_us=%lu ok=%u heap=%lu largest=%lu\n",
+    Serial.printf("BENCH sample_end=%lu age_ms=%lu feature_us=%lu inference_us=%lu ok=%u heap=%lu largest=%lu cache_frames=%lu\n",
                   static_cast<unsigned long>(sampleEnd), now - at,
                   static_cast<unsigned long>(prediction.feature_us),
                   static_cast<unsigned long>(prediction.inference_us), ok ? 1u : 0u,
                   static_cast<unsigned long>(ESP.getFreeHeap()),
-                  static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));
+                  static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)),
+                  static_cast<unsigned long>(computedFrames));
   }
   if (Config::RESULT_MAX_AGE_MS > 0 && now - at > Config::RESULT_MAX_AGE_MS) {
     candidate = lastDispatched = -1; confirmations = 0;

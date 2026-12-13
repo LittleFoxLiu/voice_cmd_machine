@@ -120,3 +120,26 @@ SH1106 chunk addressing, and flow-controller lifecycle/packet guards; the native
 script contains six groups. Compilation and test execution were intentionally
 skipped under the user's preference. Historical measurements above do not
 establish current-build memory usage or real-time behavior.
+
+## Incremental feature-cache experiment
+
+The `experiment/voice-incremental` branch adds `voice/voice_window.*` for fixed-grid
+PCM snapshots and `voice/voice_feature_cache.*` for worker-owned feature reuse.
+Microphone capture still only copies PCM; no FFT is performed on the main loop.
+The ring retains one additional 320-sample hop (640 bytes), so aligning a snapshot
+backward by up to 319 samples never reads overwritten audio. Window boundaries
+align to the existing 20 ms feature grid and the model's one-second/49x20 input
+contract is unchanged.
+
+A cached window advanced by 200 ms computes 10 new rows and reuses 39, while a
+100 ms advance computes 5 new rows. Cold windows, resets, or advances of at least
+980 ms compute all 49 rows. Recording/error epochs invalidate the worker cache.
+This optimization therefore does not solve a compute bottleneck whose windows
+advance by more than the available overlap; it must be evaluated on the board.
+`BENCH` logs include `cache_frames` to distinguish warm and cold work.
+
+Native checks: `scripts/test_feature_cache.ps1 -Compiler <path-to-g++>` verifies
+bit-exact full/cached output, irregular capture chunks, wraparound, resets/gaps,
+invalid inputs, and reports host-only timings. Existing native/Python parity
+checks remain applicable. See `docs/INCREMENTAL_EXPERIMENT.md` for observed
+results and memory/measurement limits.
