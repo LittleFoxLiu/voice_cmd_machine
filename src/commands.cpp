@@ -20,7 +20,19 @@ const CommandHandler *activeCommands[static_cast<size_t>(CommandTarget::Count)] 
 CommandHandler::CommandHandler(const char *commandName, CommandTarget commandTarget,
                                CommandCallback onExecute, CommandCallback onUpdate)
     : name(commandName), target(commandTarget), execute(onExecute), update(onUpdate) {
-  if (name == nullptr || name[0] == '\0' || execute == nullptr ||
+  registerCommand();
+}
+
+CommandHandler::CommandHandler(const char *commandName, CommandTarget commandTarget,
+                               CommandArgumentsCallback onExecute, CommandCallback onUpdate)
+    : name(commandName), target(commandTarget), execute(nullptr), update(onUpdate),
+      executeWithArguments(onExecute) {
+  registerCommand();
+}
+
+void CommandHandler::registerCommand() {
+  if (name == nullptr || name[0] == '\0' ||
+      (execute == nullptr && executeWithArguments == nullptr) ||
       static_cast<size_t>(target) >= static_cast<size_t>(CommandTarget::Count)) {
     return;
   }
@@ -28,7 +40,7 @@ CommandHandler::CommandHandler(const char *commandName, CommandTarget commandTar
   registeredCommands() = this;
 }
 
-void executeCommand(const char *command) {
+void executeCommand(const char *command, const char *arguments) {
   if (command == nullptr || command[0] == '\0') {
     return;
   }
@@ -50,7 +62,11 @@ void executeCommand(const char *command) {
   }
 
   activeCommands[static_cast<size_t>(match->target)] = match;
-  match->execute();
+  if (match->executeWithArguments != nullptr) {
+    match->executeWithArguments(arguments);
+  } else {
+    match->execute();
+  }
 }
 
 void updateCommands() {

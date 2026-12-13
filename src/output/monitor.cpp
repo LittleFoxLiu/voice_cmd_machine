@@ -9,6 +9,7 @@ constexpr uint8_t DISPLAY_SDA_PIN = 3;
 constexpr uint8_t DISPLAY_SCL_PIN = 4;
 constexpr uint8_t DISPLAY_WIDTH = MONITOR_WIDTH;
 constexpr uint8_t DISPLAY_HEIGHT = MONITOR_HEIGHT;
+constexpr uint8_t DISPLAY_ROTATION = 0x02;  // Rotate all drawing by 180 degrees.
 constexpr uint32_t DISPLAY_I2C_FREQUENCY = 100000;
 constexpr uint8_t DISPLAY_I2C_ADDRESS = 0x3C;
 constexpr uint8_t DISPLAY_COMMAND_CONTROL = 0x00;  // Following bytes are OLED commands.
@@ -52,6 +53,7 @@ bool initializeDisplay() {
     return false;
   }
 
+  display.setRotation(DISPLAY_ROTATION);
   displayReady = true;
   display.clearDisplay();
   Serial.printf("SH1106 OLED at 0x%02X: initialized.\n", DISPLAY_I2C_ADDRESS);

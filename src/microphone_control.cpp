@@ -1,17 +1,18 @@
-#include "input/microphone_input.h"
+#include "microphone_control.h"
 
 #include <Arduino.h>
-#include <ESP_I2S.h>
 #include <limits.h>
 
 #include "commands.h"
+#include "input/audio_capture.h"
+#include "voice/recording.h"
+#include "voice/voice_model.h"
 
 namespace {
-namespace Config = MicrophoneInputConfig;
+namespace Config = MicrophoneControlConfig;
 constexpr size_t WINDOW_FRAMES = 0x0100;
 constexpr size_t READ_FRAMES = 0x0100;
 constexpr uint8_t MAX_READS_PER_LOOP = 0x02;
-constexpr int32_t PCM16_DIVISOR = 0x00010000;
 constexpr unsigned long REPORT_INTERVAL_MS = 0x03E8;
 constexpr uint64_t CALIBRATION_FRAMES =
     static_cast<uint64_t>(Config::SAMPLE_RATE_HZ) *
@@ -23,18 +24,9 @@ static_assert(Config::LOUD_PEAK_MULTIPLIER > 1.0f,
               "The loud peak multiplier must be greater than one.");
 static_assert(CALIBRATION_FRAMES > 0, "Background calibration must capture audio.");
 
-// Two 32-bit slots give the INMP441 its required 64 SCK pulses per frame.
-// L/R is wired to GND, so only the left sample is used for loudness detection.
-struct StereoFrame {
-  int32_t left;
-  int32_t right;
-};
-static_assert(sizeof(StereoFrame) == 0x08, "Unexpected I2S frame layout.");
-
 enum class SoundState { Quiet, Loud };
 
-I2SClass microphone;
-StereoFrame frames[READ_FRAMES];
+int16_t samples[READ_FRAMES];
 bool microphoneReady = false;
 bool warmupComplete = false;
 unsigned long startedAt = 0;
@@ -49,6 +41,7 @@ uint64_t calibrationFrames = 0;
 bool backgroundCalibrated = false;
 SoundState soundState = SoundState::Quiet;
 bool quietOffSubmitted = false;
+bool quietResetPending = false;
 unsigned long quietSince = 0;
 unsigned long lastLevelReport = 0;
 unsigned long lastErrorReport = 0;
@@ -96,8 +89,8 @@ void evaluateWindow(unsigned long now) {
   if (nextState != soundState) {
     soundState = nextState;
     if (soundState == SoundState::Loud) {
+      // Loudness only resets quiet tracking; it must never overwrite voice text.
       quietOffSubmitted = false;
-      executeCommand("ahh");
     } else {
       quietSince = now;
     }
@@ -119,17 +112,13 @@ void evaluateWindow(unsigned long now) {
 }
 }  // namespace
 
-bool initializeMicrophoneInput() {
+bool initializeMicrophoneControl() {
   if (microphoneReady) {
     return true;
   }
 
-  // setPins order is BCLK, WS, data OUT, data IN, optional MCLK.
-  microphone.setPins(Config::SCK_PIN, Config::WS_PIN, -1, Config::SD_PIN);
-  if (!microphone.begin(I2S_MODE_STD, Config::SAMPLE_RATE_HZ,
-                        I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO)) {
-    Serial.printf("INMP441: I2S initialization failed (code %d).\n", microphone.lastError());
-    microphone.end();
+  if (!audio_capture_init() || !audio_capture_start()) {
+    Serial.printf("INMP441: I2S initialization failed (code %d).\n", audio_capture_last_error());
     return false;
   }
 
@@ -143,6 +132,7 @@ bool initializeMicrophoneInput() {
   backgroundCalibrated = false;
   soundState = SoundState::Quiet;
   quietOffSubmitted = false;
+  quietResetPending = false;
   quietSince = startedAt;
   lastLevelReport = startedAt;
   errorReported = false;
@@ -153,7 +143,7 @@ bool initializeMicrophoneInput() {
   return true;
 }
 
-void handleMicrophoneInput() {
+void handleMicrophoneControl() {
   if (!microphoneReady) {
     return;
   }
@@ -161,21 +151,21 @@ void handleMicrophoneInput() {
   // Poll DMA without waiting; serial input and active commands keep running.
   // Process a bounded number of buffers even when audio has accumulated.
   for (uint8_t read = 0; read < MAX_READS_PER_LOOP; ++read) {
-    size_t bytesRead = 0;
-    const esp_err_t result = i2s_channel_read(microphone.rxChan(), frames,
-                                             sizeof(frames), &bytesRead, 0);
-    if (result != ESP_OK && result != ESP_ERR_TIMEOUT) {
+    const size_t count = audio_capture_read(samples, READ_FRAMES);
+    if (audio_capture_last_error() != 0) {
       const unsigned long now = millis();
-      if (!errorReported || now - lastErrorReport >= REPORT_INTERVAL_MS) {
-        Serial.printf("INMP441: I2S read failed (code %d).\n", result);
+      resetWindow();
+      quietResetPending = true;
+      voice_model_reset_audio();
+      recording_capture_error();
+      if (!recording_is_busy() && (!errorReported || now - lastErrorReport >= REPORT_INTERVAL_MS)) {
+        Serial.printf("INMP441: I2S read failed (code %d).\n", audio_capture_last_error());
         lastErrorReport = now;
         errorReported = true;
       }
       return;
     }
-    if (bytesRead == 0) {
-      return;
-    }
+    if (count == 0) return;
     if (!warmupComplete) {
       if (millis() - startedAt < Config::STARTUP_IGNORE_MS) {
         resetWindow();
@@ -184,11 +174,26 @@ void handleMicrophoneInput() {
       warmupComplete = true;
     }
 
-    const size_t frameCount = bytesRead / sizeof(StereoFrame);
-    for (size_t frame = 0; frame < frameCount; ++frame) {
-      // INMP441's signed 24-bit sample occupies the high bits of a 32-bit slot.
-      // Scale to 16-bit amplitude for comparison against the initial background peak.
-      const int32_t sample = frames[frame].left / PCM16_DIVISOR;
+    if (quietResetPending) {
+      // Missing audio is not evidence of quiet. Start a fresh five-second
+      // interval only when actual samples resume after a capture failure.
+      quietSince = millis();
+      quietOffSubmitted = false;
+      soundState = SoundState::Quiet;
+      quietResetPending = false;
+    }
+
+    // Dataset recording and local inference receive exactly the same signed,
+    // mono 16-bit waveform. Neither opens its own I2S reader.
+    const bool collecting = recording_is_busy();
+    recording_process_audio(samples, count);
+    voice_model_process_audio(samples, count);
+    if (collecting) {
+      resetWindow();
+      continue;
+    }
+    for (size_t frame = 0; frame < count; ++frame) {
+      const int32_t sample = samples[frame];
       sampleSum += sample;
       if (sample < sampleMinimum) {
         sampleMinimum = sample;
@@ -205,4 +210,14 @@ void handleMicrophoneInput() {
 
 float getMicrophonePeak() {
   return lastPeak;
+}
+
+// Recording starts only after the microphone's power-on settling interval.
+bool microphoneControlReadyForRecording() {
+  return microphoneReady && warmupComplete && audio_capture_is_running();
+}
+
+void microphoneNoteVoiceActivity() {
+  quietOffSubmitted = false;
+  quietSince = millis();
 }

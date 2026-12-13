@@ -2,45 +2,88 @@
 
 #include <Arduino.h>
 #include <ctype.h>
+#include <string.h>
 
 #include "commands.h"
+#include "voice/recording.h"
 
 namespace {
 char serialWord[32];
 size_t wordLength = 0;
 bool wordTooLong = false;
-}  // namespace
+bool recordingArguments = false;
+char recordLine[0x60];
+size_t recordLineLength = 0;
+bool recordLineTooLong = false;
+
+void finishRecordLine() {
+  recordLine[recordLineLength] = '\0';
+  if (recordLineTooLong) {
+    Serial.println("Recording command too long. Ignored.");
+  } else {
+    executeCommand("record", recordLine);
+  }
+  recordingArguments = false;
+  recordLineLength = 0;
+  recordLineTooLong = false;
+}
+
+void finishWord() {
+  if (wordTooLong) {
+    Serial.println("Input word too long. Ignored.");
+  } else if (wordLength > 0) {
+    serialWord[wordLength] = '\0';
+    if (strcmp(serialWord, "record") == 0) {
+      recordingArguments = true;
+      recordLineLength = 0;
+      recordLineTooLong = false;
+    } else if (strcmp(serialWord, "stoprecord") == 0 ||
+               strcmp(serialWord, "recordstatus") == 0) {
+      executeCommand(serialWord);
+    } else if (!recording_is_busy()) {
+      executeCommand(serialWord);
+    } else {
+      Serial.println("Recording: command ignored while collecting; use stoprecord to cancel.");
+    }
+  }
+  wordLength = 0;
+  wordTooLong = false;
+}
+}
 
 void initializeSerialInput() {
   wordLength = 0;
   wordTooLong = false;
+  recordingArguments = false;
+  recordLineLength = 0;
+  recordLineTooLong = false;
   Serial.begin(115200);
 }
 
 void handleSerialInput() {
+  // The recorder can split a binary frame across loops. Never interleave debug
+  // text or command output with those bytes; stoprecord runs at the next boundary.
+  if (recording_binary_frame_active()) return;
   while (Serial.available() > 0) {
     const int incomingByte = Serial.read();
-    if (incomingByte < 0) {
-      break;
+    if (incomingByte < 0) break;
+    const char incoming = static_cast<char>(incomingByte);
+    if (recordingArguments) {
+      if (incoming == '\r' || incoming == '\n') {
+        finishRecordLine();
+      } else if (!recordLineTooLong) {
+        if (recordLineLength < sizeof(recordLine) - 1) recordLine[recordLineLength++] = incoming;
+        else recordLineTooLong = true;
+      }
+      continue;
     }
-
-    // Spaces, tabs, and Enter finish a word. Partial words survive loop calls.
+    // Ordinary commands preserve the original whitespace-delimited behavior.
     if (isspace(static_cast<unsigned char>(incomingByte))) {
-      if (wordTooLong) {
-        Serial.println("Input word too long. Ignored.");
-      } else if (wordLength > 0) {
-        serialWord[wordLength] = '\0';
-        executeCommand(serialWord);
-      }
-      wordLength = 0;
-      wordTooLong = false;
+      finishWord();
+      if (recordingArguments && (incoming == '\r' || incoming == '\n')) finishRecordLine();
     } else if (!wordTooLong) {
-      if (wordLength < sizeof(serialWord) - 1) {
-        serialWord[wordLength++] = static_cast<char>(incomingByte);
-      } else {
-        // Discard the whole word, including any trailing command-like bytes.
-        wordTooLong = true;
-      }
+      if (wordLength < sizeof(serialWord) - 1) serialWord[wordLength++] = incoming;
+      else wordTooLong = true;
     }
   }
 }

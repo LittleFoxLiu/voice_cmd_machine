@@ -1,0 +1,94 @@
+#include <Arduino.h>
+#include <algorithm>
+#include <cassert>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include "input/audio_capture.h"
+#include "voice/recording.h"
+#include "input/recording_protocol.h"
+#include "input/serial_input.h"
+#include "commands.h"
+#include "commands/command_handler.h"
+RecordingMockSerial Serial;
+unsigned long now = 1000;
+unsigned long millis() { return now; }
+bool microphoneReady = true;
+bool microphoneControlReadyForRecording() { return microphoneReady; }
+std::vector<std::string> commands;
+namespace {
+void on() { commands.emplace_back("on"); }
+void off() { commands.emplace_back("off"); }
+void hello() { commands.emplace_back("hello"); }
+const CommandHandler onHandler{"on",CommandTarget::LED,on};
+const CommandHandler offHandler{"off",CommandTarget::LED,off};
+const CommandHandler helloHandler{"hello",CommandTarget::Display,hello};
+}
+void voice_model_process_audio(const int16_t *,size_t) {}
+void input(const char *value) { while (*value) Serial.input.push_back(static_cast<unsigned char>(*value++)); handleSerialInput(); }
+void pump() { unsigned loops=0; while(recording_is_busy()) { ++now; recording_poll(); assert(++loops < 100000); } }
+uint32_t u32(const uint8_t *p) { return uint32_t(p[0]) | uint32_t(p[1])<<8 | uint32_t(p[2])<<16 | uint32_t(p[3])<<24; }
+struct Packet { uint8_t type; uint32_t id,seq; std::vector<uint8_t> payload; };
+std::vector<Packet> packets() {
+  std::vector<Packet> result;
+  for(size_t offset=0;offset<Serial.output.size();) {
+    const uint8_t *p=Serial.output.data()+offset;
+    assert(Serial.output.size()-offset>=24 && !std::memcmp(p,RecordingProtocol::MAGIC,8));
+    size_t count=size_t(p[10]) | size_t(p[11])<<8;
+    assert(count<=1024 && Serial.output.size()-offset>=24+count && p[8]==1);
+    uint32_t state=RecordingProtocol::crc_update(RecordingProtocol::CRC_INITIAL,p+8,12);
+    assert((RecordingProtocol::crc_update(state,p+24,count)^RecordingProtocol::CRC_INITIAL)==u32(p+20));
+    result.push_back({p[9],u32(p+12),u32(p+16),{p+24,p+24+count}});offset+=24+count;
+  }
+  return result;
+}
+int main(int argc,char **argv) {
+  initializeSerialInput(); assert(Serial.baud==115200);
+  input("on off hello\n"); assert(commands.size()==3 && commands[0]=="on" && commands[1]=="off" && commands[2]=="hello");
+  input("record light_on 7"); assert(!recording_is_busy()); input("\n"); assert(recording_is_busy());
+  std::vector<int16_t> waveform(16000);
+  for(size_t i=0;i<waveform.size();++i) waveform[i]=static_cast<int16_t>(static_cast<int>(i*17%60001)-30000);
+  for(size_t offset=0;offset<waveform.size();) {
+    const size_t n=std::min<size_t>(13,waveform.size()-offset);
+    recording_process_audio(waveform.data()+offset,n);offset+=n;++now;recording_poll();
+  }
+  // While a short-written frame is active, normal parser output must wait.
+  while(!recording_binary_frame_active()) { ++now; recording_poll(); }
+  const size_t commandsBefore=commands.size(); input("on\n"); assert(commands.size()==commandsBefore);
+  pump(); assert(!recording_binary_frame_active());
+  const auto good=packets(); assert(good.size()==34 && good.front().type==1 && good.back().type==3);
+  std::string metadata(good.front().payload.begin(),good.front().payload.end());
+  assert(metadata.find("\"label\":\"light_on\"")!=std::string::npos && metadata.find("\"sample_number\":7")!=std::string::npos);
+  std::vector<uint8_t> pcm;
+  for(size_t i=0;i<good.size();++i) {
+    assert(good[i].seq==i && good[i].id==good.front().id);
+    if(good[i].type==2) pcm.insert(pcm.end(),good[i].payload.begin(),good[i].payload.end());
+  }
+  assert(pcm.size()==32000);
+  for(size_t i=0;i<waveform.size();++i) assert(static_cast<uint16_t>(waveform[i])==(uint16_t(pcm[i*2])|uint16_t(pcm[i*2+1])<<8));
+  const uint32_t crc=RecordingProtocol::crc32(pcm.data(),pcm.size());
+  std::string ending(good.back().payload.begin(),good.back().payload.end());
+  assert(ending.find(std::to_string(crc))!=std::string::npos);
+  if(argc>1) { std::ofstream out(argv[1],std::ios::binary); out.write(reinterpret_cast<const char*>(Serial.output.data()),Serial.output.size()); }
+  handleSerialInput(); assert(commands.size()==commandsBefore+1);
+  // Reject unsafe labels and unavailable microphones with explicit error frames.
+  Serial.output.clear(); assert(!recording_start("../escape",1)); pump(); assert(packets().front().type==4);
+  Serial.output.clear(); microphoneReady=false; assert(!recording_start("hello",1)); pump(); assert(packets().front().type==4); microphoneReady=true;
+  // Capture failure and cancellation never emit an apparently complete sample.
+  Serial.output.clear(); assert(recording_start("hello",1)); recording_capture_error(); pump(); assert(packets().front().type==4);
+  Serial.output.clear(); input("record hello 9\n"); assert(recording_is_busy()); input("stoprecord\n"); pump(); assert(packets().front().type==4);
+  // Refuse trailing junk or invalid numeric indices without starting a sample.
+  input("record hello 0\nrecord hello -1\nrecord hello 4294967296\nrecord hello 1 junk\n"); assert(!recording_is_busy());
+  // Missing audio and a disconnected receiver release the recording allocation.
+  Serial.output.clear(); assert(recording_start("hello",1)); now+=3000; recording_poll();pump(); assert(packets().front().type==4);
+  Serial.output.clear(); assert(recording_start("hello",1)); recording_process_audio(waveform.data(),waveform.size()); Serial.writable=0; recording_poll();now+=5000;recording_poll();assert(!recording_is_busy());Serial.writable=9;
+  // Recording controls also work through the dispatcher without serial input.
+  Serial.output.clear(); executeCommand("record", "hello 11"); assert(recording_is_busy());
+  executeCommand("stoprecord"); pump(); assert(packets().front().type==4);
+  executeCommand("recordstatus"); assert(Serial.logs.back().find("ready")!=std::string::npos);
+  executeCommand("record"); assert(!recording_is_busy());
+  executeCommand("record", "hello 1 extra"); assert(!recording_is_busy());
+  // CRC implementation agrees with the standard IEEE test vector.
+  assert(RecordingProtocol::crc32(reinterpret_cast<const uint8_t*>("123456789"),9)==0xcbf43926u);
+  std::cout<<"PASS: recorder metadata, exact signed PCM, CRC/sequence, 7-byte writes, parser gating, safe labels, cancellation, failures/timeouts, real command-handler start/stop/status dispatch and existing serial commands.\n";
+}

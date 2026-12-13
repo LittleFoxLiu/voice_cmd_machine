@@ -1,0 +1,36 @@
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+// This preprocessing contract is shared with voice_recog/features.py.
+namespace VoiceFeatures {
+constexpr size_t SAMPLE_RATE = 0x3E80;
+constexpr size_t SAMPLE_COUNT = 0x3E80;
+constexpr size_t FRAME_LENGTH = 0x01E0;
+constexpr size_t FFT_SIZE = 0x0200;
+constexpr size_t FRAME_STEP = 0x0140;
+constexpr size_t MEL_BINS = 0x14;
+constexpr size_t FRAME_COUNT = 1 + (SAMPLE_COUNT - FRAME_LENGTH) / FRAME_STEP;
+constexpr size_t FEATURE_COUNT = FRAME_COUNT * MEL_BINS;
+constexpr float LOWER_HZ = 80.0f;
+constexpr float UPPER_HZ = 7600.0f;
+constexpr float LOG_FLOOR = 0.000001f;
+
+class Extractor {
+ public:
+  Extractor();
+  // oldest is the index of the oldest sample in a full circular PCM16 window.
+  bool extract(const int16_t *pcm, size_t sampleCount, size_t oldest,
+               float *features, size_t featureCount);
+ private:
+  void fft();
+  float window_[FRAME_LENGTH];
+  float twiddleReal_[FFT_SIZE / 2];
+  float twiddleImag_[FFT_SIZE / 2];
+  int8_t melIndex_[FFT_SIZE / 2 + 1][2];
+  float melWeight_[FFT_SIZE / 2 + 1][2];
+  float real_[FFT_SIZE];
+  float imag_[FFT_SIZE];
+};
+}  // namespace VoiceFeatures
