@@ -143,3 +143,14 @@ bit-exact full/cached output, irregular capture chunks, wraparound, resets/gaps,
 invalid inputs, and reports host-only timings. Existing native/Python parity
 checks remain applicable. See `docs/INCREMENTAL_EXPERIMENT.md` for observed
 results and memory/measurement limits.
+
+## Integer FFT algorithm experiment
+
+`experiment/voice-fixed-fft` selects `VOICE_FIXED_FFT=1` by default after native
+numerical checks. Define `VOICE_FIXED_FFT=0` for the original floating FFT. The
+integer backend uses Q30 audio/FFT values, Q31 window/twiddle coefficients and
+64-bit products, scales down each FFT stage, then restores the original FFT
+amplitude before unchanged mel/power/log processing. It uses the same 10,636-byte
+extractor workspace. It is an approximation within the existing tested feature
+tolerances, not a bit-identical replacement: real speech accuracy remains untested.
+See `docs/FIXED_FFT_EXPERIMENT.md` and `scripts/test_fixed_features.py`.

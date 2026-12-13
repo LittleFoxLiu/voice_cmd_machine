@@ -3,6 +3,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifndef VOICE_FIXED_FFT
+#define VOICE_FIXED_FFT 1
+#endif
+#ifndef VOICE_FIXED_FFT_CHECKS
+#define VOICE_FIXED_FFT_CHECKS 0
+#endif
+
 // This preprocessing contract is shared with voice_recog/features.py.
 namespace VoiceFeatures {
 constexpr size_t SAMPLE_RATE = 0x3E80;
@@ -28,12 +35,23 @@ class Extractor {
                     size_t frame, float *features, size_t featureCount);
  private:
   void fft();
+#if VOICE_FIXED_FFT
+  int32_t window_[FRAME_LENGTH];
+  int32_t twiddleReal_[FFT_SIZE / 2];
+  int32_t twiddleImag_[FFT_SIZE / 2];
+#else
   float window_[FRAME_LENGTH];
   float twiddleReal_[FFT_SIZE / 2];
   float twiddleImag_[FFT_SIZE / 2];
+#endif
   int8_t melIndex_[FFT_SIZE / 2 + 1][2];
   float melWeight_[FFT_SIZE / 2 + 1][2];
+#if VOICE_FIXED_FFT
+  int32_t real_[FFT_SIZE];
+  int32_t imag_[FFT_SIZE];
+#else
   float real_[FFT_SIZE];
   float imag_[FFT_SIZE];
+#endif
 };
 }  // namespace VoiceFeatures
