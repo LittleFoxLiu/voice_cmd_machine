@@ -21,6 +21,7 @@
 #include "voice/voice_feature_cache.h"
 #include "voice/voice_window.h"
 #include "voice/voice_model_config.h"
+#include "voice/voice_model_validation.h"
 
 namespace {
 namespace Data = VoiceModelData;
@@ -37,6 +38,7 @@ static_assert(Config::INFERENCE_STEP_SAMPLES > 0 &&
 
 bool initialized = false;
 bool attempted = false;
+VoiceModelValidation::GoldenResult goldenStatus;
 bool paused = false;
 uint8_t *arena = nullptr;
 int16_t *ring = nullptr;
@@ -222,6 +224,9 @@ bool voice_model_init() {
       output->bytes != Data::label_count || !isfinite(input->params.scale) ||
       !isfinite(output->params.scale) || input->params.scale <= 0 || output->params.scale <= 0)
     return failInitialization("model tensor shapes or int8 quantization do not match");
+  goldenStatus = VoiceModelValidation::verifyGolden(*interpreter, Data::sha256);
+  if (goldenStatus.checked && !goldenStatus.passed)
+    return failInitialization(goldenStatus.reason ? goldenStatus.reason : "golden verification failed");
   if (xTaskCreate(inferenceWorker, "voice_infer", Config::WORKER_STACK_BYTES,
                   nullptr, tskIDLE_PRIORITY + 1, &worker) != pdPASS)
     return failInitialization("could not start the inference worker");
@@ -359,12 +364,15 @@ void voice_model_reset_audio() {
 }
 
 void voice_model_report_status() {
-  Serial.printf("VOICE_STATUS initialized=%u production=%u model_bytes=%u arena_budget=%lu arena_used=%lu step_samples=%lu max_age_ms=%lu cpu_mhz=%lu heap=%lu largest=%lu\n",
+  Serial.printf("VOICE_STATUS initialized=%u production=%u model_bytes=%u arena_budget=%lu arena_used=%lu step_samples=%lu max_age_ms=%lu cpu_mhz=%lu heap=%lu largest=%lu golden_checked=%u golden_ok=%u golden_max_lsb=%lu golden_cases=%lu\n",
                 initialized ? 1u : 0u, Data::is_production ? 1u : 0u, Data::model_size,
                 static_cast<unsigned long>(Data::tensor_arena_bytes),
                 static_cast<unsigned long>(interpreter ? interpreter->arena_used_bytes() : 0),
                 static_cast<unsigned long>(Config::INFERENCE_STEP_SAMPLES), Config::RESULT_MAX_AGE_MS,
                 static_cast<unsigned long>(getCpuFrequencyMhz()),
                 static_cast<unsigned long>(ESP.getFreeHeap()),
-                static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));
+                static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)),
+                goldenStatus.checked ? 1u : 0u, goldenStatus.passed ? 1u : 0u,
+                static_cast<unsigned long>(goldenStatus.max_lsb),
+                static_cast<unsigned long>(goldenStatus.cases));
 }

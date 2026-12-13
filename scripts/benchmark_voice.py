@@ -97,6 +97,7 @@ def main():
        'port':args.port,'duration_seconds':args.duration,'display_stress':args.stress,
        'timing':{key:distribution([row[key] for row in measurements]) for key in ('feature_us','inference_us','age_ms','heap','largest')},
        'audio_window_stride_ms':distribution([n/16 for n in delta_samples]),
+       'cache_frames':distribution([row['cache_frames'] for row in measurements if 'cache_frames' in row]),
        'window_count':len(measurements),'jobs_ok':sum(row.get('ok',0) for row in measurements),
        'statuses':statuses,'display_ack_count':sum('frame acknowledged' in line for line in timed_lines),
        'display_ack_host_ms':distribution(acks),

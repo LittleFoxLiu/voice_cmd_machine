@@ -5,6 +5,9 @@
 #ifndef VOICE_MODEL_ALLOW_SMOKE
 #define VOICE_MODEL_ALLOW_SMOKE 0
 #endif
+#ifndef VOICE_MODEL_VERIFY_GOLDEN
+#define VOICE_MODEL_VERIFY_GOLDEN 0
+#endif
 #ifndef VOICE_BENCHMARK
 #define VOICE_BENCHMARK 0
 #endif
@@ -12,7 +15,7 @@
 #define VOICE_INFERENCE_STEP_SAMPLES 0x0C80
 #endif
 #ifndef VOICE_RESULT_MAX_AGE_MS
-#define VOICE_RESULT_MAX_AGE_MS 0x05DC
+#define VOICE_RESULT_MAX_AGE_MS 0x00
 #endif
 namespace VoiceModelConfig {
 constexpr size_t MAX_TENSOR_ARENA_BYTES = 0x25800;  // 150 KiB hard limit.
