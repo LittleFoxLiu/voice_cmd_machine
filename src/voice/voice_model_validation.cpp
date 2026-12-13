@@ -13,6 +13,8 @@
 #endif
 #if VOICE_MODEL_VERIFY_GOLDEN
 #include "voice/generated/voice_model_golden.h"
+#include "voice/generated/voice_frontend_golden.h"
+#include "voice/voice_feature_cache.h"
 #endif
 
 namespace VoiceModelValidation {
@@ -127,6 +129,48 @@ GoldenResult verifyGolden(tflite::MicroInterpreter &interpreter, const char *mod
   (void)interpreter;
   (void)modelSha;
   result.reason = "golden verification disabled";
+#endif
+  return result;
+}
+GoldenResult verifyFrontend(VoiceFeatures::WindowFeatureCache &cache, float *features) {
+  GoldenResult result;
+#if VOICE_MODEL_VERIFY_GOLDEN
+  namespace Golden = VoiceModelGolden;
+  namespace Frontend = VoiceModelFrontendGolden;
+  result.checked = true;
+  cache.reset();
+  struct ResetOnExit {
+    VoiceFeatures::WindowFeatureCache &cache;
+    ~ResetOnExit() { cache.reset(); }
+  } resetOnExit{cache};
+  if (features == nullptr || Frontend::sample_count != VoiceFeatures::SAMPLE_COUNT ||
+      sizeof(Frontend::pcm) / sizeof(Frontend::pcm[0]) != Frontend::sample_count ||
+      Golden::case_count == 0 || Golden::input_size != VoiceFeatures::FEATURE_COUNT ||
+      !isfinite(Golden::input_scale) || Golden::input_scale <= 0 ||
+      Golden::input_zero_point < -0x80 || Golden::input_zero_point > 0x7F) {
+    result.reason = "frontend golden fixture mismatch"; return result;
+  }
+  if (!cache.extract(Frontend::pcm, Frontend::sample_count, 0, features, VoiceFeatures::FEATURE_COUNT)) {
+    result.reason = "frontend golden extraction failed"; return result;
+  }
+  result.cases = 0x01;
+  for (size_t index = 0; index < Golden::input_size; ++index) {
+    if (!isfinite(features[index])) {
+      result.reason = "frontend produced nonfinite features"; return result;
+    }
+    long value = lroundf(features[index] / Golden::input_scale) + Golden::input_zero_point;
+    if (value < -0x80) value = -0x80;
+    if (value > 0x7F) value = 0x7F;
+    int difference = static_cast<int>(value) - static_cast<int>(Golden::inputs[0][index]);
+    if (difference < 0) difference = -difference;
+    if (static_cast<uint32_t>(difference) > result.max_lsb) result.max_lsb = static_cast<uint32_t>(difference);
+  }
+  result.passed = result.max_lsb <= 0x01;
+  if (!result.passed) result.reason = "frontend golden input mismatch exceeds one LSB";
+#else
+  (void)cache;
+  (void)features;
+  result.reason = "frontend golden verification disabled";
 #endif
   return result;
 }
