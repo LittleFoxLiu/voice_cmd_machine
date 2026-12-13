@@ -107,7 +107,7 @@ void Extractor::fft() {
 #if VOICE_FIXED_FFT
         const int32_t wr = twiddleReal_[j * stride], wi = twiddleImag_[j * stride];
         // |wr|+|wi| <= sqrt(2)*2^31, so each two-product sum fits int64.
-        // All normalized complex values remain <=0.5 in magnitude (Q30 input).
+        // Q30 input keeps normalized complex magnitudes near <=2^30, one guard bit.
         const int64_t tr = roundQ31(static_cast<int64_t>(wr) * real_[right] -
                                     static_cast<int64_t>(wi) * imag_[right]);
         const int64_t ti = roundQ31(static_cast<int64_t>(wr) * imag_[right] +

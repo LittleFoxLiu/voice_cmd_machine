@@ -15,8 +15,8 @@ windows advance beyond their overlap.
   remain unchanged.
 - PCM16 is converted to Q30, reserving one guard bit. Q31 products use int64 and
   round to nearest, ties to even. Every butterfly stage divides by two with the
-  same rounding. The normalized complex magnitude remains at most approximately
-  0.5, leaving ample int32 headroom.
+  same rounding. Normalized complex magnitudes stay near at most 2^30 integer
+  units, half the signed-int32 numerical range, leaving one guard bit.
 - A sum/difference of two int32-by-Q31 products fits int64: twiddle coefficient
   L1 norm is at most approximately sqrt(2)*2^31, below the 2^32 bound needed to
   overflow signed int64 when multiplied by a full int32 component.
