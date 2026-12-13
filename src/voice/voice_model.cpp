@@ -46,6 +46,7 @@ bool jobBusy = false;
 uint32_t captureEpoch = 0, jobEpoch = 0, resultEpoch = 0;
 bool resultReady = false, resultOk = false;
 unsigned long resultAt = 0, jobAt = 0;
+uint32_t audioSamples = 0, jobSamples = 0, resultSamples = 0;
 VoicePrediction result = {};
 VoicePrediction publicPrediction = {};
 bool publicReady = false;
@@ -134,6 +135,7 @@ void inferenceWorker(void *) {
     resultEpoch = jobEpoch;
     resultOk = ok;
     resultAt = jobAt;
+    resultSamples = jobSamples;
     resultReady = true;
     jobBusy = false;
     portEXIT_CRITICAL(&resultLock);
@@ -227,6 +229,7 @@ void voice_model_process_audio(const int16_t *samples, size_t count) {
   }
   if (paused) { resetCapture(); paused = false; }
   if (!samples || count == 0) return;
+  audioSamples += static_cast<uint32_t>(count);
   for (size_t i = 0; i < count; ++i) {
     ring[writeIndex] = samples[i];
     writeIndex = (writeIndex + 1) % Features::SAMPLE_COUNT;
@@ -237,7 +240,7 @@ void voice_model_process_audio(const int16_t *samples, size_t count) {
   bool schedule = false;
   portENTER_CRITICAL(&resultLock);
   if (!jobBusy) {
-    jobBusy = true; jobEpoch = captureEpoch; jobAt = millis(); schedule = true;
+    jobBusy = true; jobEpoch = captureEpoch; jobAt = millis(); jobSamples = audioSamples; schedule = true;
   }
   portEXIT_CRITICAL(&resultLock);
   if (!schedule) return;
@@ -256,15 +259,24 @@ void voice_model_poll() {
   bool ready = false, ok = false;
   uint32_t epoch = 0;
   unsigned long at = 0;
+  uint32_t sampleEnd = 0;
   portENTER_CRITICAL(&resultLock);
   if (resultReady) {
-    prediction = result; ready = true; ok = resultOk; epoch = resultEpoch; at = resultAt;
+    prediction = result; ready = true; ok = resultOk; epoch = resultEpoch; at = resultAt; sampleEnd = resultSamples;
     resultReady = false;
   }
   portEXIT_CRITICAL(&resultLock);
   const unsigned long now = millis();
   if (!ready || epoch != captureEpoch) return;
-  if (now - at > Config::RESULT_MAX_AGE_MS) {
+  if (VOICE_BENCHMARK) {
+    Serial.printf("BENCH sample_end=%lu age_ms=%lu feature_us=%lu inference_us=%lu ok=%u heap=%lu largest=%lu\n",
+                  static_cast<unsigned long>(sampleEnd), now - at,
+                  static_cast<unsigned long>(prediction.feature_us),
+                  static_cast<unsigned long>(prediction.inference_us), ok ? 1u : 0u,
+                  static_cast<unsigned long>(ESP.getFreeHeap()),
+                  static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));
+  }
+  if (Config::RESULT_MAX_AGE_MS > 0 && now - at > Config::RESULT_MAX_AGE_MS) {
     candidate = lastDispatched = -1; confirmations = 0;
     if (now - lastLogAt >= Config::LOG_INTERVAL_MS) {
       Serial.printf("Voice: discarded stale inference (%lu ms since the audio window).\n", now - at);
