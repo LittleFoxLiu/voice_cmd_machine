@@ -23,3 +23,6 @@ void voice_model_reset_audio();
 bool voice_model_predict(VoicePrediction *prediction);
 // True when a production voice model has initialized successfully.
 bool voice_model_is_enabled();
+
+// Report runtime allocation, scheduling, and model status for board diagnostics.
+void voice_model_report_status();

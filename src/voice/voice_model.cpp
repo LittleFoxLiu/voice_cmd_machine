@@ -334,3 +334,14 @@ void voice_model_reset_audio() {
   resetCapture();
   paused = recording_is_busy();
 }
+
+void voice_model_report_status() {
+  Serial.printf("VOICE_STATUS initialized=%u production=%u model_bytes=%u arena_budget=%lu arena_used=%lu step_samples=%lu max_age_ms=%lu cpu_mhz=%lu heap=%lu largest=%lu\n",
+                initialized ? 1u : 0u, Data::is_production ? 1u : 0u, Data::model_size,
+                static_cast<unsigned long>(Data::tensor_arena_bytes),
+                static_cast<unsigned long>(interpreter ? interpreter->arena_used_bytes() : 0),
+                static_cast<unsigned long>(Config::INFERENCE_STEP_SAMPLES), Config::RESULT_MAX_AGE_MS,
+                static_cast<unsigned long>(getCpuFrequencyMhz()),
+                static_cast<unsigned long>(ESP.getFreeHeap()),
+                static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));
+}
