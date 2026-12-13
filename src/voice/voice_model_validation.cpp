@@ -40,7 +40,11 @@ bool supportsDenseQuantization(const tflite::Model *model) {
       if (op == nullptr || op->opcode_index() >= model->operator_codes()->size()) return false;
       const auto *code = model->operator_codes()->Get(op->opcode_index());
       if (code == nullptr) return false;
-      if (code->builtin_code() != tflite::BuiltinOperator_FULLY_CONNECTED) continue;
+      // Match TFLite's compatibility rule: old FlatBuffers may populate only
+      // deprecated_builtin_code, while newer operators use builtin_code.
+      const auto legacyCode = static_cast<tflite::BuiltinOperator>(code->deprecated_builtin_code());
+      const auto builtinCode = code->builtin_code() > legacyCode ? code->builtin_code() : legacyCode;
+      if (builtinCode != tflite::BuiltinOperator_FULLY_CONNECTED) continue;
       if (op->inputs() == nullptr || op->inputs()->size() < 0x02 ||
           op->outputs() == nullptr || op->outputs()->size() != 0x01) return false;
       const int32_t inputIndex = op->inputs()->Get(0);
