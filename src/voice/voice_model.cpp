@@ -194,6 +194,8 @@ bool voice_model_init() {
   const tflite::Model *model = tflite::GetModel(Data::model);
   if (model->version() != TFLITE_SCHEMA_VERSION)
     return failInitialization("unsupported TFLite schema version");
+  if (!VoiceModelValidation::supportsDenseQuantization(model))
+    return failInitialization("unsupported Dense quantization; re-export with current voice_recog tools");
   if (Data::tensor_arena_bytes < 0x1000 || Data::tensor_arena_bytes > Config::MAX_TENSOR_ARENA_BYTES)
     return failInitialization("tensor arena exceeds configured memory budget");
 
