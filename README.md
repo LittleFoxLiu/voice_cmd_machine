@@ -5,6 +5,7 @@ PlatformIO/Arduino firmware for the Adafruit QT Py ESP32-C3 with an INMP441 I2S 
 ## Behavior
 
 - Existing serial commands and individual self-registering command files are preserved.
+- The flow controller owns initialization and runtime scheduling; OLED transfers advance in small steps between microphone service calls.
 - The microphone retains startup background-peak calibration, the current 10x loud threshold and the five-second quiet display timeout.
 - A trained TFLite Micro model handles voice recognition; loudness detection only manages the quiet display timeout. **Accepted voice phrases only print text on the OLED. They never invoke LED commands**, including the phrases "light on" and "light off".
 - Serial LED commands remain explicit manual commands. Voice display is a separate Display-target handler.
@@ -16,9 +17,12 @@ PlatformIO/Arduino firmware for the Adafruit QT Py ESP32-C3 with an INMP441 I2S 
 | Location | Purpose |
 | --- | --- |
 | `src/input/audio_capture.cpp` | Sole I2S owner; nonblocking mono PCM16 capture |
-| `src/microphone_control.cpp` | Fan-out to recording/inference and existing peak/quiet detection |
+| `src/control/microphone_control.cpp` | Fan-out to recording/inference and existing peak/quiet detection |
 | `src/input/serial_input.cpp` | Collects serial tokens/arguments and dispatches commands |
-| `src/commands.cpp` | Dispatches registered commands and updates each active target |
+| `src/control/commands.cpp` | Dispatches registered commands and updates each active target |
+| `src/control/flow_control.cpp` | Owns initialization order and schedules audio, serial, commands, display, and recording |
+| `src/control/display_control.cpp` | Queues display requests, advances one chunk, replaces old work, and defers retries |
+| `src/output/monitor.cpp` | Initializes the rotated SH1106 and performs one bounded, checked hardware operation |
 | `src/commands/record_*.cpp` | Registered recording start/stop/status handlers; argument validation and calls into the recorder |
 | `src/voice/recording.cpp` | Bounded clip capture, packet transmission, cancellation and errors |
 | `include/input/recording_protocol.h` | Explicit LE header encoding and CRC32 |
@@ -26,13 +30,13 @@ PlatformIO/Arduino firmware for the Adafruit QT Py ESP32-C3 with an INMP441 I2S 
 | `src/voice/voice_model.cpp` | TFLM initialization, audio snapshots, inference worker and validation |
 | `src/voice/generated/voice_model_data.cpp` | Generated model and label metadata (placeholder until training) |
 | `src/commands/display_voice.cpp` | Readable recognized-phrase display, Display target only |
-| `scripts/test_recording.ps1` | Four reproducible native test groups |
+| `scripts/test_recording.ps1` | Six native test groups; compilation runs only when requested |
 
 ## Wiring
 
 INMP441 VDD=3.3V, shared GND, SD=GPIO5, SCK=GPIO6, WS=GPIO7, L/R=GND. OLED SDA=GPIO3, SCL=GPIO4, I2C address `0x3C`. Audio contract: 16 kHz mono signed16 LE, 16,000 samples per clip; I2S reception uses 32-bit stereo slots with left input selected.
 
-## Build and tests (PowerShell)
+## Build and tests when requested (PowerShell)
 
 ```powershell
 Set-Location 'C:\Users\Gary Liu\Desktop\voice_cmd_machine'
@@ -43,6 +47,43 @@ Set-Location 'C:\Users\Gary Liu\Desktop\voice_cmd_machine'
 The pinned TFLM dependency is `spaziochirale/Chirale_TensorFLowLite@2.0.0`, built from source for the C3. The first dependency build takes longer than incremental builds. The runtime registers only Conv2D, DepthwiseConv2D, AveragePool2D, FullyConnected, Reshape and Softmax. Do not substitute a general Python/PC recognizer.
 
 For hardware upload, monitoring, recording commands, training, feature parity tests, model installation and the complete hardware checklist, follow [../voice_recog/README.md](../voice_recog/README.md). Close the serial monitor before running the collector; both use the same native USB port.
+
+## Control flow and segmented OLED updates
+
+`main.cpp` only delegates to `initializeFlowControl()` and `updateFlowControl()`.
+Public controller declarations live under `include/control/`; individual command
+implementations remain under `src/commands/`.
+
+Initialization starts serial, LED, display-controller state, the OLED, and the
+voice model before starting microphone capture. This keeps slow startup work from
+filling the I2S DMA queue before the scheduler can service it.
+
+Each runtime pass services the microphone, processes up to 64 serial bytes,
+polls recognition when recording is inactive, and updates active commands. It
+services the microphone again before advancing one display step, then progresses
+the recorder and yields briefly. Tasks that can print serial diagnostics wait
+while a binary recording packet is only partially transmitted.
+
+Display commands draw their content and request a frame instead of uploading it
+synchronously. The display controller hides the panel, sends at most 16 pixel
+bytes per pass, and restores RAM display mode/power only after the frame completes.
+The driver explicitly sets page and column for every chunk, making a failed chunk
+safe to retry without shifting pixels. Healthy chunk wire time is approximately
+2.1 ms at the current 100 kHz I2C speed; a fault can still consume the configured
+I2C timeout. Three failed attempts at one step terminate the update; attempts are
+separated by scheduling passes and a short nonblocking retry interval.
+
+A newer request replaces pending work. `dark` and `full` cancel an unfinished
+frame, and a replacement frame restarts at offset zero. No old completion can
+turn the screen on after `dark`. Short mode arrays are copied; the existing
+1,024-byte graphics buffer is reused without allocating another framebuffer.
+The panel remains hidden during a frame transfer, so the blank interval includes
+the intervening audio/serial work. Text, images, grids, and recognized phrases all
+use this path and retain the global 180-degree orientation.
+
+The display controller owns progress/retries, the output driver owns I2C details,
+and the flow controller owns when each module runs. Future features should follow
+these boundaries; see [AGENTS.md](AGENTS.md).
 
 ## Recording command flow
 
@@ -68,6 +109,14 @@ BEGIN is UTF-8 JSON containing label, sample number, rate, sample count, channel
 
 The inference arena is dynamically allocated only when a model is present and accepted. The default budget is 96 KiB, with a hard limit of 150 KiB. Two PCM windows, feature/FFT workspace and a worker stack are additional allocations; recording temporarily adds 32,000 bytes. Boot diagnostics print actual tensor allocation/free heap, and predictions print timings. Static build RAM is not total runtime RAM.
 
-Verified during implementation: all 44 Python tests and all four native firmware groups passed; the actual 8,016-byte generated int8 model also built successfully for the C3 and the original placeholder source/build was restored. The final generated-model build used 465,523 bytes of application flash; the restored default firmware used 457,259 bytes. Both used 20,548 bytes of static RAM. See [the verification report](../voice_recog/VERIFICATION.md) for commands and limits.
+Historical verification before the control-layer redesign: all 44 Python tests and all four original native firmware groups passed; the actual 8,016-byte generated int8 model also built successfully for the C3 and the original placeholder source/build was restored. The final generated-model build used 465,523 bytes of application flash; the restored default firmware used 457,259 bytes. Both used 20,548 bytes of static RAM. See [the verification report](../voice_recog/VERIFICATION.md) for commands and limits.
 
 The board was not detected during implementation. Native hardware mocks and synthetic desktop inference are separate from real microphone/board verification. No upload or real speech-accuracy claim is made. The default firmware remains useful for collecting the missing real recordings.
+
+The current control-layer/segmented-display redesign has been reviewed at source
+level but has not been compiled, uploaded, or verified on hardware. Regression
+sources now cover asynchronous display commands/cancellation/retries, exact
+SH1106 chunk addressing, and flow-controller lifecycle/packet guards; the native
+script contains six groups. Compilation and test execution were intentionally
+skipped under the user's preference. Historical measurements above do not
+establish current-build memory usage or real-time behavior.

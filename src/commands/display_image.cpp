@@ -1,8 +1,9 @@
-#include "commands/command_handler.h"
+#include "control/command_handler.h"
 
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 
+#include "control/display_control.h"
 #include "output/monitor.h"
 
 namespace {
@@ -27,11 +28,8 @@ void run() {
                      (MONITOR_HEIGHT - IMAGE_HEIGHT) / 2,
                      IMAGE, IMAGE_WIDTH, IMAGE_HEIGHT, 1);
 
-  const uint8_t pause[] = {0xAE};
-  const uint8_t show[] = {0xA6, 0xA4, 0xAF};
-  if (!sendDisplayCommands(pause, sizeof(pause)) || !uploadDisplayBuffer() ||
-      !sendDisplayCommands(show, sizeof(show))) {
-    Serial.println("Display: bitmap test failed.");
+  if (!requestDisplayFrame()) {
+    Serial.println("Display: could not queue the bitmap test.");
   }
 }
 // Automatically registered; no central declaration or list entry is needed.

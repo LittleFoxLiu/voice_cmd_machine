@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 unsigned long millis();
+void delay(unsigned long duration);
 bool recording_binary_frame_active();
 struct RecordingMockSerial {
   std::deque<unsigned char> input;
@@ -40,4 +41,8 @@ void digitalWrite(uint8_t pin, uint8_t level);
 
 #ifndef IRAM_ATTR
 #define IRAM_ATTR
+#endif
+
+#ifndef PROGMEM
+#define PROGMEM
 #endif

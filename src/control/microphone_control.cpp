@@ -1,9 +1,9 @@
-#include "microphone_control.h"
+#include "control/microphone_control.h"
 
 #include <Arduino.h>
 #include <limits.h>
 
-#include "commands.h"
+#include "control/commands.h"
 #include "input/audio_capture.h"
 #include "voice/recording.h"
 #include "voice/voice_model.h"

@@ -4,10 +4,11 @@
 #include <ctype.h>
 #include <string.h>
 
-#include "commands.h"
+#include "control/commands.h"
 #include "voice/recording.h"
 
 namespace {
+constexpr size_t MAX_BYTES_PER_POLL = 0x40;
 char serialWord[32];
 size_t wordLength = 0;
 bool wordTooLong = false;
@@ -64,7 +65,10 @@ void handleSerialInput() {
   // The recorder can split a binary frame across loops. Never interleave debug
   // text or command output with those bytes; stoprecord runs at the next boundary.
   if (recording_binary_frame_active()) return;
-  while (Serial.available() > 0) {
+  // Leave time for audio and display steps even when serial input is continuous.
+  size_t remaining = MAX_BYTES_PER_POLL;
+  while (remaining > 0 && Serial.available() > 0) {
+    --remaining;
     const int incomingByte = Serial.read();
     if (incomingByte < 0) break;
     const char incoming = static_cast<char>(incomingByte);

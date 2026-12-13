@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
-#include "microphone_control.h"
+#include "control/microphone_control.h"
 #include "input/audio_capture.h"
 #include "voice/recording.h"
 #include "voice/voice_model.h"

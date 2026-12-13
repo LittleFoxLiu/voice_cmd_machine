@@ -1,125 +1,164 @@
 # Project instructions for agents
 
-These instructions apply to the entire firmware project. Follow the existing
-architecture when adding features. Classify each responsibility as input,
-command handling, hardware output, or voice processing before choosing its file.
-Explicit user instructions take precedence over this document.
+These instructions apply to the entire firmware project. Explicit user
+instructions take precedence. The user wants the workflow kept as clean as
+possible, with scheduling, input, output, command behavior, and voice processing
+in their own classified directories and files.
 
-## File structure and responsibilities
+## Code changes require an explicit request
 
-- `src/main.cpp`: initialization and bounded polling only. Keep feature logic,
-  command parsing, rendering, recording, and inference in their own modules.
-- `src/input/`: input adapters and hardware capture. `serial_input.cpp` collects
-  serial tokens/arguments. `audio_capture.cpp` owns the microphone I2S interface
-  and supplies mono PCM. Put additional input adapters here.
-- `src/microphone_control.cpp`: microphone coordination, audio fan-out, startup
+- Do not change code unless the user explicitly asks you to change or implement it.
+- Questions, explanations, feasibility discussions, proposed approaches, and read-only inspection do not authorize implementation.
+- A question such as "Can the 1.5-second age limit be removed?" is not permission to remove it.
+- A request to continue or "proceed" during a discussion does not authorize code changes without an explicit implementation request.
+- This includes firmware source, generated code, scripts, configuration, and tests. Previously paused changes remain paused until explicitly requested.
+- Explicitly requested documentation and saved-instruction updates are allowed; keep them separate from code changes.
+
+## Architecture and file placement
+
+- `src/main.cpp` contains only Arduino `setup()`/`loop()` delegation to the flow
+  controller. Do not add feature logic, initialization sequences, or polling
+  decisions there.
+- `src/control/flow_control.cpp` owns application initialization order and runtime
+  scheduling. Add new module initialization/update calls here. Initialize slow
+  display/model resources before starting microphone capture. Preserve audio
+  priority, bounded display steps, and binary-recording packet protection.
+- `src/control/commands.cpp` owns automatic command registration, dispatch, and
+  independent active-command targets. Its registration API is declared in
+  `include/control/command_handler.h`.
+- `src/control/microphone_control.cpp` coordinates audio fan-out, startup
   background calibration, loud/quiet tracking, and the quiet display timeout.
-  Keep this file at the source root with this name; do not recreate
-  `src/input/microphone_input.cpp` or a generic `input.cpp` manager.
-- `src/commands.cpp`: the central command registry, dispatch, and active-command
-  updates. Keep it at the source root. Specific command behavior belongs in
-  individual files under `src/commands/`.
-- `src/commands/`: one file per command behavior, including rendering, LED
-  behavior, and recording start/stop/status adapters. Use existing naming such
-  as `display_hello.cpp`, `led_on.cpp`, and `record_start.cpp`.
-- `src/output/`: basic LED/display hardware initialization, device state,
-  diagnostics, and reusable low-level output operations. Keep command-specific
-  behavior in the command files.
-- `src/voice/`: recording and voice-recognition processing. Keep `recording.cpp`
-  directly here. `voice_features.cpp` extracts model features; `voice_model.cpp`
-  manages TFLite Micro inference and recognition decisions.
-- `src/voice/generated/`: exported model data and generated metadata. Change
-  these through the model export/install workflow rather than hand-editing
-  model bytes or labels.
-- `include/`: public declarations, grouped to match module responsibilities.
-  Use `include/microphone_control.h`, `include/commands.h`,
-  `include/commands/`, `include/input/`, `include/output/`, and `include/voice/`.
-  Recording's public API is `include/voice/recording.h`; its existing binary
-  protocol helper remains `include/input/recording_protocol.h`.
-- `test/` and `scripts/`: host tests, hardware mocks, and verification tooling.
-  Keep test-only code out of the firmware runtime.
+  It must not own display-transfer scheduling or implement recognition features.
+- `src/control/display_control.cpp` owns resumable display-update state, request
+  replacement, and deferred retries. Drawing stays in command files; low-level
+  transfers stay in the output driver.
+- `src/input/` contains input adapters and capture drivers. `serial_input.cpp`
+  parses a bounded number of bytes per pass; `audio_capture.cpp` is the sole I2S
+  owner and returns microphone PCM. Hardware pin configuration belongs in
+  `include/input/audio_capture.h`, not in a controller. Neither input adapter
+  calls the other.
+- `src/commands/` contains individual command implementations, including display
+  rendering, LED behavior, and recording start/stop/status adapters. New commands
+  follow nearby naming and self-registration patterns.
+- `src/output/` contains basic hardware initialization, device state, diagnostics,
+  and bounded low-level output operations. Do not put whole-program scheduling
+  or command-specific behavior in these files.
+- `src/voice/` contains recording and recognition processing. Keep `recording.cpp`
+  directly here. `voice_features.cpp` implements the model feature contract;
+  `voice_model.cpp` manages TFLite Micro inference and prediction acceptance.
+- `src/voice/generated/` contains exported model data and metadata. Use the model
+  export/install workflow instead of hand-editing byte arrays or generated labels.
+- `include/` mirrors these responsibilities: `control/`, `input/`, `output/`,
+  `commands/`, and `voice/`. Recording's public API is `voice/recording.h`; the
+  existing protocol helper remains `input/recording_protocol.h`.
+- `test/` and `scripts/` contain host mocks, regression tests, and verification
+  tools. Keep test-only code out of the firmware runtime.
 
-Do not flatten these directories, duplicate implementations, or introduce a
-parallel command dispatcher when adding a feature. Follow nearby naming and
-comment styles. Use named constants for hardware/protocol values and hexadecimal
-notation consistent with the surrounding code.
+Do not recreate the old root-level `commands.cpp` or `microphone_control.cpp`,
+or add a generic input manager that merges independent adapters.
 
-## Function-call workflow
+## Keep future changes clean
 
-Preserve these responsibility boundaries:
+- Before future code modifications, briefly propose which modules should own
+  the changed responsibilities and describe the call flow. For a small local
+  change, identifying the existing owner is sufficient.
+- Creating new files or controller modules is allowed when it improves the
+  separation of responsibilities. Do not cram new handling into an unrelated
+  file just to avoid adding a module.
+- Put orchestration in `control/`, and let the flow controller schedule it.
+  Keep hardware details in the corresponding driver and processing details in
+  their own module. Avoid cross-calling input polling from an output transfer.
+- Reuse existing controllers and public APIs. Avoid duplicate dispatchers,
+  parallel scheduling loops, hidden hardware work in command constructors, or
+  multiple owners of the same peripheral.
+- For a future change crossing these boundaries, make a clean structural
+  proposal as part of the work. Routine implementation within the user's
+  authorized scope does not require a separate approval request.
+- Follow nearby naming/comment styles. Use named hardware/protocol constants
+  and hexadecimal notation consistent with the surrounding code.
+
+## Call flow and scheduling contracts
 
 ```text
-Serial bytes
-  -> input/serial_input.cpp
-  -> executeCommand(name, arguments) in commands.cpp
-  -> individual command file in commands/
-  -> output hardware API or voice/recording.cpp
+main.setup -> control/flow_control.initializeFlowControl
+  -> serial / LED / display-controller / OLED / model initialization
+  -> microphone capture initialization last
 
-Microphone hardware
-  -> input/audio_capture.cpp (sole I2S owner)
-  -> microphone_control.cpp
-     -> voice/recording.cpp (explicit dataset collection)
-     -> voice/voice_model.cpp -> voice/voice_features.cpp + TFLite Micro
-        -> showVoiceCommand() in commands/display_voice.cpp
-        -> executeCommand("voice") -> display command -> output/monitor.cpp
-     -> quiet timeout -> executeCommand("dark") -> display-off command
+main.loop -> control/flow_control.updateFlowControl
+  -> microphone service
+  -> bounded serial parsing (when no partial binary packet)
+  -> recognition results (when not recording)
+  -> active command updates (when no partial binary packet)
+  -> microphone service again
+  -> one display-controller step (when no partial binary packet)
+  -> recorder progress
+  -> short task yield
+
+serial input -> executeCommand -> individual command -> output/voice backend
+I2S capture -> microphone controller -> recording + recognition + quiet tracking
+accepted recognition -> voice display command -> queued display frame
+quiet timeout -> dark command -> queued display-off mode
 ```
 
-- Serial and microphone modules initialize and poll independently from `main`.
-  Neither input adapter should call the other to process input.
-- Inputs submit actions through `executeCommand()`. In particular, serial start,
-  stop, and status requests must reach `recording.cpp` through their individual
-  registered command files. Read-only recorder queries for polling/packet
-  protection are allowed in the input adapters.
-- Each command file self-registers one namespace-scope `const CommandHandler`.
-  Registration must not touch hardware. Do not add a second manual registry or
-  require a per-command header just to register a handler.
-- Validate command-specific arguments inside the command implementation.
-  Argument callbacks run synchronously; copy any data retained afterward.
-- Choose the correct `CommandTarget`: LED, Display, or Recording. Commands replace
-  only the active command for their own target. Preserve other targets' updates.
-- Keep polling, command updates, capture, and serial output bounded. Do not add
-  blocking waits or long delays that interrupt audio capture or other commands.
+- Inputs submit actions through `executeCommand()`. Serial recording controls
+  must reach the recorder through their registered command files. Read-only
+  recorder queries for polling and packet protection are allowed.
+- Each command file self-registers a namespace-scope `const CommandHandler`.
+  Constructors must not touch hardware. Do not require an extra command header
+  or manual central list solely for registration.
+- Command-specific argument validation belongs in the command file. Arguments
+  are consumed synchronously; copy anything retained after the callback returns.
+- LED, Display, and Recording command targets are independent. A command must
+  not replace an active command for a different target.
+- Commands draw into the shared graphics buffer and queue a frame or short mode
+  sequence. Queue acceptance is not confirmation that a frame reached hardware.
+- A display step sends one short mode sequence or at most 16 framebuffer bytes.
+  The output driver re-addresses each chunk. Retry failed steps on later passes;
+  never loop through an entire frame or multiple retry attempts in one pass.
+- A new display request replaces pending work. In particular, `dark` and `full`
+  cancel unfinished frames so an old completion cannot override the newer mode.
+  Drawing and display requests run on the main loop, never the inference worker.
+- Preserve the single framebuffer unless a requested feature justifies another
+  buffer. Do not grow an unbounded queue of frames or voice inference jobs.
 - Capture audio once and feed the same PCM to recording and recognition. Do not
-  open a second I2S reader in recording, inference, or a command file.
+  open a second I2S reader or process audio opportunistically inside an OLED driver.
+- Preserve partial-recording-packet guards: display diagnostics and other
+  application serial text must not be interleaved with an unfinished binary frame.
 
 ## Behavior and hardware contracts
 
-- Recognized voice phrases only display readable text on the OLED. They must
-  never invoke onboard LED commands, even for phrases such as "light on".
-  Explicit manual serial LED commands remain independent.
+- Recognized voice phrases only display readable text on the OLED, even for
+  phrases such as "light on". They never invoke onboard LED commands. Explicit
+  manual serial LED commands remain independent.
 - The old "Ahh!!" loudness command is permanently removed. Do not restore it as
-  a fallback, test mode, or response to a missing recognition model. Loudness
-  tracking only supports quiet timing; five continuous seconds of quiet request
-  display off. Accepted voice activity resets that timer.
-- Recognition runs locally on the ESP32. Sending microphone audio to a laptop is
-  reserved for explicit dataset recording commands, not normal recognition.
-- Preserve the current model feature format, quantization, label mapping, and
-  audio contract unless the requested change includes coordinated changes to
-  training/export. Do not claim the placeholder model is a trained recognizer.
-- Hardware is an ESP32-C3, INMP441 (SD=GPIO5, SCK=GPIO6, WS=GPIO7, L/R=GND), and
-  SH1106 128x64 OLED (SDA=GPIO3, SCL=GPIO4, address `0x3C`). Preserve the SH1106-only
-  implementation and existing wiring configuration.
-- Preserve binary recording framing, PCM format, partial-write handling, and
-  protection against interleaved serial log text. Keep the existing pause/reset
-  behavior that prevents stale recognition results across recording/errors.
+  a fallback or diagnostic command. Loudness only supports quiet timing; five
+  continuous seconds of quiet request display off. Accepted voice activity
+  restarts that timer.
+- Recognition runs locally on the ESP32. Audio transmission to the laptop is
+  reserved for explicit dataset recording, not normal recognition.
+- Preserve feature extraction, quantization, labels, and audio format unless
+  the request includes coordinated training/export changes. The placeholder
+  model is not a trained speech recognizer.
+- Hardware is ESP32-C3, INMP441 (SD=GPIO5, SCK=GPIO6, WS=GPIO7, L/R=GND), and
+  SH1106 128x64 OLED (SDA=GPIO3, SCL=GPIO4, address `0x3C`). Keep the SH1106-only
+  driver and global 180-degree rotation. Preserve existing wiring configuration.
+- Preserve recording framing, CRC checks, partial writes, failure cleanup, and
+  invalidation of old voice predictions across recording or audio errors.
 
-## Completing a change
+## Completing changes and validation
 
-1. Read the affected modules and their callers before editing. Extend the
-   existing path through input, dispatch, processing, and output.
+1. Read affected modules and callers. Extend the existing input/dispatch/control/
+   processing/output path, keeping lifecycle decisions in the flow controller.
 2. When moving or renaming a module, update headers, includes, function calls,
-   native build scripts, tests, and documentation together. Check for stale
-   paths and duplicate implementations.
-3. Do not automatically compile firmware after code edits. The user prefers
-   finishing once the requested code changes are complete. Run `platformio run`
-   only when the user requests compilation or build-error diagnosis. For requested
-   validation, the four native recording/input/command groups run with
-   `./scripts/test_recording.ps1 -Compiler <path-to-g++>` in PowerShell.
-   Clearly report when compilation was skipped or stopped.
-4. For feature extraction, model, or protocol changes, also check the relevant
-   tests in the sibling `voice_recog` project; keep its training/export and
-   collection contracts synchronized. See `README.md` for that workflow.
-5. Report what changed and which checks passed. Distinguish compilation, native
-   tests, upload, and actual board observation. Never claim an upload or hardware
-   test that did not happen.
+   test scripts, tests, and documentation together. Check for stale references.
+3. Do not automatically compile firmware after edits. The user prefers finishing
+   once the requested code is complete. Run `platformio run` only when requested
+   or when the task explicitly asks to diagnose build errors. Do not bypass this
+   preference by automatically compiling host tests instead.
+4. Update meaningful regression sources for behavioral changes. When validation
+   is requested, `scripts/test_recording.ps1 -Compiler <path-to-g++>` compiles and
+   runs six native groups, including display transport and flow scheduling.
+5. For model/features or protocol changes, keep the sibling `voice_recog` project
+   synchronized and use the relevant tests there when validation is requested.
+6. Report actual checks, and distinguish source review, compilation, test runs,
+   upload, and hardware observation. Never claim a check that was not performed.

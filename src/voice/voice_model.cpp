@@ -15,7 +15,7 @@
 
 #include "commands/display_voice.h"
 #include "voice/recording.h"
-#include "microphone_control.h"
+#include "control/microphone_control.h"
 #include "voice/generated/voice_model_data.h"
 #include "voice/voice_features.h"
 #include "voice/voice_model_config.h"

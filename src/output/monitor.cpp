@@ -14,14 +14,19 @@ constexpr uint32_t DISPLAY_I2C_FREQUENCY = 100000;
 constexpr uint8_t DISPLAY_I2C_ADDRESS = 0x3C;
 constexpr uint8_t DISPLAY_COMMAND_CONTROL = 0x00;  // Following bytes are OLED commands.
 constexpr uint8_t DISPLAY_DATA_CONTROL = 0x40;     // Following bytes are pixel data.
+constexpr uint8_t DISPLAY_VISIBLE_COLUMN_OFFSET = 0x02;
+constexpr uint8_t DISPLAY_COLUMN_HIGH_COMMAND = 0x10;
+constexpr uint8_t DISPLAY_COLUMN_LOW_COMMAND = 0x00;
+constexpr uint8_t DISPLAY_COLUMN_NIBBLE_BITS = 0x04;
+constexpr uint8_t DISPLAY_COLUMN_NIBBLE_MASK = 0x0F;
 
 // Four-pin SH1106 I2C display without a separate reset pin.
 Adafruit_SH1106G display(DISPLAY_WIDTH, DISPLAY_HEIGHT, &Wire, -1,
                          DISPLAY_I2C_FREQUENCY, DISPLAY_I2C_FREQUENCY);
 bool displayReady = false;
 
-// One checked I2C transaction. Frame retries restart the address window,
-// because retrying only a partially accepted chunk can shift later pixels.
+// One checked I2C transaction. Scheduling and deferred retries belong to the
+// display controller; this output driver never runs a whole-frame retry loop.
 bool sendDisplayPacket(uint8_t control, const uint8_t *data, size_t count) {
   Wire.beginTransmission(DISPLAY_I2C_ADDRESS);
   const bool controlWritten = Wire.write(control) == 1;
@@ -65,58 +70,27 @@ Adafruit_GFX *getDisplayGraphics() {
 }
 
 bool sendDisplayCommands(const uint8_t *commands, size_t count) {
-  if (!displayReady || commands == nullptr || count == 0) {
-    return false;
-  }
-  for (uint8_t attempt = 0; attempt < 3; ++attempt) {
-    if (sendDisplayPacket(DISPLAY_COMMAND_CONTROL, commands, count)) {
-      return true;
-    }
-    if (attempt < 2) {
-      delay(2);
-    }
-  }
-  return false;
+  if (!displayReady || commands == nullptr || count == 0 ||
+      count > MONITOR_TRANSFER_BYTES) return false;
+  return sendDisplayPacket(DISPLAY_COMMAND_CONTROL, commands, count);
 }
 
-bool uploadDisplayBuffer() {
-  if (!displayReady) {
-    Serial.println("Display: not initialized.");
+bool writeDisplayBufferChunk(size_t offset, size_t count) {
+  if (!displayReady || count == 0 || count > MONITOR_TRANSFER_BYTES ||
+      offset >= MONITOR_FRAME_BYTES || count > MONITOR_FRAME_BYTES - offset) {
     return false;
   }
+  const size_t pageColumn = offset % MONITOR_WIDTH;
+  if (pageColumn + count > static_cast<size_t>(MONITOR_WIDTH)) return false;
 
-  const uint8_t *buffer = display.getBuffer();
-  constexpr size_t CHUNK_BYTES = 16;
-  for (uint8_t attempt = 0; attempt < 3; ++attempt) {
-    bool complete = true;
-    // SH1106 has 132 RAM columns. The visible 128 columns start at column 2.
-    // Address and upload each SH1106 page separately.
-    //0x1 set the upper nibble and 0x0 set the lower nibble. 
-    //combined it set the starting column to 0000 0010.
-    for (uint8_t page = 0; page < DISPLAY_HEIGHT / 8 && complete; ++page) {
-      const uint8_t pageAddress[] = {
-          static_cast<uint8_t>(SH110X_SETPAGEADDR + page),
-          0x10, 0x02,
-      };
-      if (!sendDisplayPacket(DISPLAY_COMMAND_CONTROL, pageAddress, sizeof(pageAddress))) {
-        complete = false;
-        break;
-      }
-      for (size_t column = 0; column < DISPLAY_WIDTH; column += CHUNK_BYTES) {
-        if (!sendDisplayPacket(DISPLAY_DATA_CONTROL, buffer + page * DISPLAY_WIDTH + column, CHUNK_BYTES)) {
-          complete = false;
-          break;
-        }
-      }
-    }
-    if (!complete) {
-      continue;
-    }
-
-    Serial.println("Display: frame acknowledged.");
-    return true;
-  }
-
-  Serial.println("Display: image transfer failed. Check wiring and controller model.");
-  return false;
+  const uint8_t page = static_cast<uint8_t>(offset / MONITOR_WIDTH);
+  // SH1106 has 132 RAM columns; the visible 128 columns begin at column 2.
+  const uint8_t column = static_cast<uint8_t>(pageColumn + DISPLAY_VISIBLE_COLUMN_OFFSET);
+  const uint8_t pageAddress[] = {
+      static_cast<uint8_t>(SH110X_SETPAGEADDR + page),
+      static_cast<uint8_t>(DISPLAY_COLUMN_HIGH_COMMAND | (column >> DISPLAY_COLUMN_NIBBLE_BITS)),
+      static_cast<uint8_t>(DISPLAY_COLUMN_LOW_COMMAND | (column & DISPLAY_COLUMN_NIBBLE_MASK)),
+  };
+  return sendDisplayPacket(DISPLAY_COMMAND_CONTROL, pageAddress, sizeof(pageAddress)) &&
+         sendDisplayPacket(DISPLAY_DATA_CONTROL, display.getBuffer() + offset, count);
 }

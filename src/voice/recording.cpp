@@ -6,7 +6,7 @@
 #include <string.h>
 
 #include "input/audio_capture.h"
-#include "microphone_control.h"
+#include "control/microphone_control.h"
 #include "input/recording_protocol.h"
 #include "voice/voice_model.h"
 

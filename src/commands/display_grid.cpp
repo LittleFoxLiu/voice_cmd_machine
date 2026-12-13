@@ -1,8 +1,9 @@
-#include "commands/command_handler.h"
+#include "control/command_handler.h"
 
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 
+#include "control/display_control.h"
 #include "output/monitor.h"
 
 namespace {
@@ -27,11 +28,8 @@ void run() {
   screen->drawPixel(8, 55, 1);
   screen->drawPixel(119, 55, 1);
 
-  const uint8_t pause[] = {0xAE};
-  const uint8_t show[] = {0xA6, 0xA4, 0xAF};
-  if (!sendDisplayCommands(pause, sizeof(pause)) || !uploadDisplayBuffer() ||
-      !sendDisplayCommands(show, sizeof(show))) {
-    Serial.println("Display: pixel test failed.");
+  if (!requestDisplayFrame()) {
+    Serial.println("Display: could not queue the pixel test.");
   }
 }
 // Automatically registered; no central declaration or list entry is needed.

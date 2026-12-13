@@ -1,10 +1,10 @@
-#include "commands.h"
+#include "control/commands.h"
 
 #include <Arduino.h>
 #include <stddef.h>
 #include <string.h>
 
-#include "commands/command_handler.h"
+#include "control/command_handler.h"
 
 namespace {
 // Initialized on first use, so command files can register in any startup order.

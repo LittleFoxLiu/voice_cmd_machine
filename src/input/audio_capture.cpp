@@ -2,8 +2,6 @@
 
 #include <ESP_I2S.h>
 
-#include "microphone_control.h"
-
 namespace {
 constexpr size_t READ_FRAMES = 0x0100;
 constexpr uint8_t MAX_DRAIN_READS = 0x10;
@@ -44,8 +42,8 @@ bool audio_capture_init() {
   if (initialized) return true;
   if (recoveryBlocked) return false;
   // INMP441 needs 64 bit clocks/frame; L/R=GND selects the left 32-bit slot.
-  microphone.setPins(MicrophoneControlConfig::SCK_PIN, MicrophoneControlConfig::WS_PIN,
-                     -1, MicrophoneControlConfig::SD_PIN);
+  microphone.setPins(AudioCaptureConfig::SCK_PIN, AudioCaptureConfig::WS_PIN,
+                     -1, AudioCaptureConfig::SD_PIN);
   if (!microphone.begin(I2S_MODE_STD, AudioCaptureConfig::SAMPLE_RATE_HZ,
                         I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO)) {
     lastError = microphone.lastError();

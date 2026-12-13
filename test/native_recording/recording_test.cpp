@@ -8,8 +8,8 @@
 #include "voice/recording.h"
 #include "input/recording_protocol.h"
 #include "input/serial_input.h"
-#include "commands.h"
-#include "commands/command_handler.h"
+#include "control/commands.h"
+#include "control/command_handler.h"
 RecordingMockSerial Serial;
 unsigned long now = 1000;
 unsigned long millis() { return now; }
@@ -25,7 +25,7 @@ const CommandHandler offHandler{"off",CommandTarget::LED,off};
 const CommandHandler helloHandler{"hello",CommandTarget::Display,hello};
 }
 void voice_model_process_audio(const int16_t *,size_t) {}
-void input(const char *value) { while (*value) Serial.input.push_back(static_cast<unsigned char>(*value++)); handleSerialInput(); }
+void input(const char *value) { while (*value) Serial.input.push_back(static_cast<unsigned char>(*value++)); do { handleSerialInput(); } while (!Serial.input.empty() && !recording_binary_frame_active()); }
 void pump() { unsigned loops=0; while(recording_is_busy()) { ++now; recording_poll(); assert(++loops < 100000); } }
 uint32_t u32(const uint8_t *p) { return uint32_t(p[0]) | uint32_t(p[1])<<8 | uint32_t(p[2])<<16 | uint32_t(p[3])<<24; }
 struct Packet { uint8_t type; uint32_t id,seq; std::vector<uint8_t> payload; };
@@ -45,6 +45,12 @@ std::vector<Packet> packets() {
 int main(int argc,char **argv) {
   initializeSerialInput(); assert(Serial.baud==115200);
   input("on off hello\n"); assert(commands.size()==3 && commands[0]=="on" && commands[1]=="off" && commands[2]=="hello");
+  // A continuous serial backlog cannot monopolize one scheduling pass.
+  const size_t beforeBacklog = commands.size();
+  for (unsigned i = 0; i < 64; ++i) Serial.input.push_back(' ');
+  Serial.input.push_back('o'); Serial.input.push_back('n'); Serial.input.push_back('\n');
+  handleSerialInput(); assert(commands.size() == beforeBacklog && Serial.input.size() == 3);
+  handleSerialInput(); assert(commands.size() == beforeBacklog + 1 && Serial.input.empty());
   input("record light_on 7"); assert(!recording_is_busy()); input("\n"); assert(recording_is_busy());
   std::vector<int16_t> waveform(16000);
   for(size_t i=0;i<waveform.size();++i) waveform[i]=static_cast<int16_t>(static_cast<int>(i*17%60001)-30000);

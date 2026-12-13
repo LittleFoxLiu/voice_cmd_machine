@@ -4,8 +4,9 @@
 #include <Adafruit_GFX.h>
 #include <string.h>
 
-#include "commands.h"
-#include "commands/command_handler.h"
+#include "control/commands.h"
+#include "control/command_handler.h"
+#include "control/display_control.h"
 #include "output/monitor.h"
 
 namespace {
@@ -27,11 +28,8 @@ void run() {
   screen->setCursor(width <= MONITOR_WIDTH ? (MONITOR_WIDTH - width) / 2 : 0,
                     (MONITOR_HEIGHT - 0x08) / 2);
   screen->print(phrase);
-  const uint8_t pause[] = {0xAE};
-  const uint8_t show[] = {0xA6, 0xA4, 0xAF};
-  if (!sendDisplayCommands(pause, sizeof(pause)) || !uploadDisplayBuffer() ||
-      !sendDisplayCommands(show, sizeof(show))) {
-    Serial.println("Display: could not show the voice command.");
+  if (!requestDisplayFrame()) {
+    Serial.println("Display: could not queue the voice command.");
   }
 }
 const CommandHandler handler{"voice", CommandTarget::Display, run};

@@ -1,8 +1,9 @@
-#include "commands/command_handler.h"
+#include "control/command_handler.h"
 
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 
+#include "control/display_control.h"
 #include "output/monitor.h"
 
 namespace {
@@ -15,7 +16,7 @@ void run() {
       0xA5,        // Force every pixel on, bypassing image RAM.
       0xAF,        // Display power on.
   };
-  if (screen == nullptr || !sendDisplayCommands(commands, sizeof(commands))) {
+  if (screen == nullptr || !requestDisplayMode(commands, sizeof(commands))) {
     Serial.println("Display: could not enable full brightness.");
     return;
   }

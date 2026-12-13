@@ -4,6 +4,9 @@
 #include <stdint.h>
 
 namespace AudioCaptureConfig {
+constexpr uint8_t SD_PIN = 0x05;
+constexpr uint8_t SCK_PIN = 0x06;
+constexpr uint8_t WS_PIN = 0x07;
 constexpr uint32_t SAMPLE_RATE_HZ = 0x3E80;  // 16 kHz.
 constexpr size_t WINDOW_SAMPLES = 0x3E80;    // 1 second, mono.
 constexpr uint8_t BITS_PER_SAMPLE = 0x10;

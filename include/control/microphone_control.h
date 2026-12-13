@@ -5,9 +5,6 @@
 #include "input/audio_capture.h"
 
 namespace MicrophoneControlConfig {
-constexpr uint8_t SD_PIN = 0x05;
-constexpr uint8_t SCK_PIN = 0x06;
-constexpr uint8_t WS_PIN = 0x07;
 constexpr uint32_t SAMPLE_RATE_HZ = AudioCaptureConfig::SAMPLE_RATE_HZ;  // 16 kHz.
 
 constexpr unsigned long STARTUP_IGNORE_MS = 0x01F4;  // 500 ms.
