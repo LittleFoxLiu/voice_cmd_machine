@@ -30,6 +30,7 @@ def main():
     parser.add_argument('--duration',type=float,default=32)
     parser.add_argument('--stress',action='store_true')
     parser.add_argument('--clips',type=int,default=2)
+    parser.add_argument('--expect-placeholder',action='store_true',help='Verify normal firmware with no trained model; predictions are not expected.')
     args=parser.parse_args()
     if not math.isfinite(args.duration) or args.duration <= 0 or args.clips < 0: parser.error('positive duration and nonnegative clip count required')
     out=Path(args.output);out.mkdir(parents=True,exist_ok=False)
@@ -95,6 +96,7 @@ def main():
     delta_samples=[b-a for a,b in zip(ends,ends[1:]) if b>a]
     report={
        'port':args.port,'duration_seconds':args.duration,'display_stress':args.stress,
+       'expected_placeholder':args.expect_placeholder,
        'timing':{key:distribution([row[key] for row in measurements]) for key in ('feature_us','inference_us','age_ms','heap','largest')},
        'audio_window_stride_ms':distribution([n/16 for n in delta_samples]),
        'cache_frames':distribution([row['cache_frames'] for row in measurements if 'cache_frames' in row]),
@@ -113,6 +115,7 @@ def main():
     }
     (out/'metrics.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report,indent=2))
-    return 0 if measurements and not errors and not report['i2s_error_count'] and not report['display_error_count'] else 1
+    model_ok = (bool(statuses) and all(row.get('model_bytes') == 0 and row.get('initialized') == 0 for row in statuses)) if args.expect_placeholder else bool(measurements)
+    return 0 if model_ok and len(clips) == args.clips and not errors and not report['i2s_error_count'] and not report['display_error_count'] else 1
 
 if __name__=='__main__':raise SystemExit(main())

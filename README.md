@@ -111,15 +111,28 @@ The inference arena is dynamically allocated only when a model is present and ac
 
 Historical verification before the control-layer redesign: all 44 Python tests and all four original native firmware groups passed; the actual 8,016-byte generated int8 model also built successfully for the C3 and the original placeholder source/build was restored. The final generated-model build used 465,523 bytes of application flash; the restored default firmware used 457,259 bytes. Both used 20,548 bytes of static RAM. See [the verification report](../voice_recog/VERIFICATION.md) for commands and limits.
 
-The board was not detected during implementation. Native hardware mocks and synthetic desktop inference are separate from real microphone/board verification. No upload or real speech-accuracy claim is made. The default firmware remains useful for collecting the missing real recordings.
+The authorized December 2026 performance experiments now supersede the earlier
+source-only control-layer status. Firmware branch `feature/voice-low-latency`
+selects a fixed-point FFT, overlapping feature cache, 100 ms window stride and
+one worker. All six native workflow groups, cache tests and 53 Python tests pass.
+The corrected synthetic model was uploaded and passed eight exact network
+vectors plus a frontend fixture within one quantization step. Its board stress
+run achieved 74 ms median processing age / 83 ms p95, with zero reported I2S or
+display errors and three CRC-valid recordings. Complete spoken-command latency,
+visual pixel correctness and trained speech accuracy are separate, unmeasured claims.
 
-The current control-layer/segmented-display redesign has been reviewed at source
-level but has not been compiled, uploaded, or verified on hardware. Regression
-sources now cover asynchronous display commands/cancellation/retries, exact
-SH1106 chunk addressing, and flow-controller lifecycle/packet guards; the native
-script contains six groups. Compilation and test execution were intentionally
-skipped under the user's preference. Historical measurements above do not
-establish current-build memory usage or real-time behavior.
+Original `main` and `backup/voice-latency-20261213` remain unchanged. See
+[the final experiment report](docs/LATENCY_EXPERIMENTS.md) for all six comparisons,
+memory, the Dense quantization compatibility fix, reproduction commands, artifact
+locations, and final normal-firmware restoration status. The default generated
+model remains the user's original empty placeholder; train and install a real
+model before expecting spoken commands.
+
+Final normal upload and placeholder verification passed on COM13: 461,373 bytes
+application flash, 20,756 bytes static RAM, 277,536 bytes free runtime heap.
+A final OLED stress/CRC-recording check passed with no reported capture/display
+errors. The original generated source was restored byte for byte; diagnostic
+fixtures were removed. See the report for numerical checks and cold/reset costs.
 
 ## Incremental feature-cache experiment
 
