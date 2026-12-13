@@ -39,6 +39,7 @@ static_assert(Config::INFERENCE_STEP_SAMPLES > 0 &&
 bool initialized = false;
 bool attempted = false;
 VoiceModelValidation::GoldenResult goldenStatus;
+VoiceModelValidation::GoldenResult frontendStatus;
 bool paused = false;
 uint8_t *arena = nullptr;
 int16_t *ring = nullptr;
@@ -229,6 +230,9 @@ bool voice_model_init() {
   goldenStatus = VoiceModelValidation::verifyGolden(*interpreter, Data::sha256);
   if (goldenStatus.checked && !goldenStatus.passed)
     return failInitialization(goldenStatus.reason ? goldenStatus.reason : "golden verification failed");
+  frontendStatus = VoiceModelValidation::verifyFrontend(*extractor, features);
+  if (frontendStatus.checked && !frontendStatus.passed)
+    return failInitialization(frontendStatus.reason ? frontendStatus.reason : "frontend verification failed");
   if (xTaskCreate(inferenceWorker, "voice_infer", Config::WORKER_STACK_BYTES,
                   nullptr, tskIDLE_PRIORITY + 1, &worker) != pdPASS)
     return failInitialization("could not start the inference worker");
@@ -366,7 +370,7 @@ void voice_model_reset_audio() {
 }
 
 void voice_model_report_status() {
-  Serial.printf("VOICE_STATUS initialized=%u production=%u model_bytes=%u arena_budget=%lu arena_used=%lu step_samples=%lu max_age_ms=%lu cpu_mhz=%lu heap=%lu largest=%lu golden_checked=%u golden_ok=%u golden_max_lsb=%lu golden_cases=%lu\n",
+  Serial.printf("VOICE_STATUS initialized=%u production=%u model_bytes=%u arena_budget=%lu arena_used=%lu step_samples=%lu max_age_ms=%lu cpu_mhz=%lu heap=%lu largest=%lu golden_checked=%u golden_ok=%u golden_max_lsb=%lu golden_cases=%lu frontend_checked=%u frontend_ok=%u frontend_max_lsb=%lu\n",
                 initialized ? 1u : 0u, Data::is_production ? 1u : 0u, Data::model_size,
                 static_cast<unsigned long>(Data::tensor_arena_bytes),
                 static_cast<unsigned long>(interpreter ? interpreter->arena_used_bytes() : 0),
@@ -376,5 +380,7 @@ void voice_model_report_status() {
                 static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)),
                 goldenStatus.checked ? 1u : 0u, goldenStatus.passed ? 1u : 0u,
                 static_cast<unsigned long>(goldenStatus.max_lsb),
-                static_cast<unsigned long>(goldenStatus.cases));
+                static_cast<unsigned long>(goldenStatus.cases),
+                frontendStatus.checked ? 1u : 0u, frontendStatus.passed ? 1u : 0u,
+                static_cast<unsigned long>(frontendStatus.max_lsb));
 }
