@@ -29,9 +29,11 @@ in their own classified directories and files.
 - `src/control/microphone_control.cpp` coordinates audio fan-out, startup
   background calibration, loud/quiet tracking, and the quiet display timeout.
   It must not own display-transfer scheduling or implement recognition features.
-- `src/control/display_control.cpp` owns resumable display-update state, request
-  replacement, and deferred retries. Drawing stays in command files; low-level
-  transfers stay in the output driver.
+- `src/output/display_control.cpp` lives beside `src/output/monitor.cpp` and
+  owns resumable display-update state, request replacement, and deferred retries.
+  Its header is `include/output/display_control.h`. Drawing stays in command
+  files; the flow controller schedules display steps and the monitor driver
+  performs low-level transfers. Keep this display-specific module in `output/`.
 - `src/input/` contains input adapters and capture drivers. `serial_input.cpp`
   parses a bounded number of bytes per pass; `audio_capture.cpp` is the sole I2S
   owner and returns microphone PCM. Hardware pin configuration belongs in
@@ -41,8 +43,9 @@ in their own classified directories and files.
   rendering, LED behavior, and recording start/stop/status adapters. New commands
   follow nearby naming and self-registration patterns.
 - `src/output/` contains basic hardware initialization, device state, diagnostics,
-  and bounded low-level output operations. Do not put whole-program scheduling
-  or command-specific behavior in these files.
+  bounded low-level output operations, and per-device update controllers such
+  as `display_control.cpp`. Keep whole-program scheduling in `control/` and
+  command-specific drawing/behavior in `commands/`.
 - `src/voice/` contains recording and recognition processing. Keep `recording.cpp`
   directly here. `voice_features.cpp` implements the model feature contract;
   `voice_model.cpp` manages TFLite Micro inference and prediction acceptance.

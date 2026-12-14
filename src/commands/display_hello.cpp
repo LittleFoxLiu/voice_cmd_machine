@@ -3,7 +3,7 @@
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 
-#include "control/display_control.h"
+#include "output/display_control.h"
 #include "output/monitor.h"
 
 namespace {

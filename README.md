@@ -31,7 +31,7 @@ has not been compiled or uploaded; the hardware numbers below are historical.
 | `src/input/serial_input.cpp` | Collects serial tokens/arguments and dispatches commands |
 | `src/control/commands.cpp` | Dispatches registered commands and updates each active target |
 | `src/control/flow_control.cpp` | Owns initialization order and schedules audio, serial, commands, display, and recording |
-| `src/control/display_control.cpp` | Queues display requests, advances one chunk, replaces old work, and defers retries |
+| `src/output/display_control.cpp` | Queues display requests, advances one chunk, replaces old work, and defers retries |
 | `src/output/monitor.cpp` | Initializes the rotated SH1106 and performs one bounded, checked hardware operation |
 | `src/commands/record_*.cpp` | Registered recording start/stop/status handlers; argument validation and calls into the recorder |
 | `src/voice/recording.cpp` | Bounded clip capture, packet transmission, cancellation and errors |

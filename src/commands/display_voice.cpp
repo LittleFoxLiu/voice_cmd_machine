@@ -6,7 +6,7 @@
 
 #include "control/commands.h"
 #include "control/command_handler.h"
-#include "control/display_control.h"
+#include "output/display_control.h"
 #include "output/monitor.h"
 
 namespace {

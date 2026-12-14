@@ -3,7 +3,7 @@
 #include <Arduino.h>
 
 #include "control/commands.h"
-#include "control/display_control.h"
+#include "output/display_control.h"
 #include "control/microphone_control.h"
 #include "input/serial_input.h"
 #include "output/led.h"

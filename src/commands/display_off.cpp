@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 
-#include "control/display_control.h"
+#include "output/display_control.h"
 #include "output/monitor.h"
 
 namespace {

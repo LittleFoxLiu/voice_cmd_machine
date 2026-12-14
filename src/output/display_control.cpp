@@ -1,4 +1,4 @@
-#include "control/display_control.h"
+#include "output/display_control.h"
 
 #include <Arduino.h>
 #include <string.h>

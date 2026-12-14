@@ -3,7 +3,7 @@
 #include <cassert>
 #include <iostream>
 #include "control/commands.h"
-#include "control/display_control.h"
+#include "output/display_control.h"
 #include "commands/display_voice.h"
 #include "input/serial_input.h"
 #include "voice/recording.h"
