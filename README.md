@@ -19,6 +19,7 @@ has not been compiled or uploaded; the hardware numbers below are historical.
 - The microphone retains startup background-peak calibration, the current 10x loud threshold and the five-second quiet display timeout.
 - A trained TFLite Micro model handles voice recognition; loudness detection only manages the quiet display timeout. **Accepted voice phrases only print text on the OLED. They never invoke LED commands**, including the phrases "light on" and "light off".
 - Serial LED commands remain explicit manual commands. Voice display is a separate Display-target handler.
+- Accepted recognition uses `executeCommand(prediction.command, prediction.label)`. The registered `voice` callback receives the label, resets quiet tracking, and queues OLED text through the existing argument-taking handler API.
 - No audio is sent anywhere during normal recognition. Explicit `record label [number]` requests capture one second from the board microphone for USB dataset collection.
 - There is no real trained model installed by default. Generated synthetic artifacts live in the sibling model project and cannot silently execute commands.
 
@@ -30,6 +31,7 @@ has not been compiled or uploaded; the hardware numbers below are historical.
 | `src/control/microphone_control.cpp` | Fan-out to recording/inference and existing peak/quiet detection |
 | `src/input/serial_input.cpp` | Collects serial tokens/arguments and dispatches commands |
 | `src/control/commands.cpp` | Dispatches registered commands and updates each active target |
+| `src/commands/led.cpp` | Registers both manual LED commands: `on` starts blinking and `off` stops it |
 | `src/control/flow_control.cpp` | Owns initialization order and schedules audio, serial, commands, display, and recording |
 | `src/output/display_control.cpp` | Queues display requests, advances one chunk, replaces old work, and defers retries |
 | `src/output/monitor.cpp` | Initializes the rotated SH1106 and performs one bounded, checked hardware operation |

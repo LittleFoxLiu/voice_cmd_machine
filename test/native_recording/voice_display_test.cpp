@@ -4,7 +4,7 @@
 #include <iostream>
 #include "control/commands.h"
 #include "output/display_control.h"
-#include "commands/display_voice.h"
+#include "control/microphone_control.h"
 #include "input/serial_input.h"
 #include "voice/recording.h"
 #include "output/led.h"
@@ -15,6 +15,8 @@ Adafruit_GFX screen;
 unsigned long now = 0;
 unsigned long millis() { return now; }
 unsigned pinWrites = 0, hardwareCalls = 0, completedFrames = 0;
+unsigned voiceActivities = 0;
+void microphoneNoteVoiceActivity() { ++voiceActivities; }
 unsigned failedChunksRemaining = 0, failedModesRemaining = 0;
 bool ledOn = false, displayOn = false, screenReady = true;
 struct Chunk { size_t offset, count; std::string text; };
@@ -76,20 +78,22 @@ int main() {
 
   initializeSerialInput(); input("on\n"); assert(ledOn && pinWrites == 1);
   const unsigned beforeLED = pinWrites;
-  showVoiceCommand("light_on");
+  executeCommand("voice", "light_on");
   assert(screen.text == "light on" && hardwareCalls == 0 && displayUpdatePending());
+  assert(voiceActivities == 1);
   finishDisplay();
   assert(displayOn && completedFrames == 1 && pinWrites == beforeLED && ledOn);
   assert(chunks.size() == MONITOR_FRAME_BYTES / MONITOR_TRANSFER_BYTES);
   for (size_t i = 0; i < chunks.size(); ++i) {
     assert(chunks[i].offset == i * MONITOR_TRANSFER_BYTES && chunks[i].text == "light on");
   }
-  showVoiceCommand("light_off"); finishDisplay();
+  executeCommand("voice", "light_off"); finishDisplay();
   assert(screen.text == "light off" && displayOn && completedFrames == 2 && pinWrites == beforeLED);
-  showVoiceCommand("brightness_mid"); finishDisplay();
+  executeCommand("voice", "brightness_mid"); finishDisplay();
   assert(screen.text == "brightness mid" && completedFrames == 3 && pinWrites == beforeLED);
-  showVoiceCommand(nullptr); showVoiceCommand("");
-  assert(!displayUpdatePending() && completedFrames == 3);
+  assert(voiceActivities == 3);
+  executeCommand("voice", nullptr); executeCommand("voice", ""); executeCommand("voice");
+  assert(!displayUpdatePending() && completedFrames == 3 && voiceActivities == 3);
 
   input("recordstatus\n"); now += 256; updateCommands();
   assert(!ledOn && pinWrites == beforeLED + 1);  // Recording/display targets preserve blinking.
@@ -99,7 +103,7 @@ int main() {
   input("image\n"); assert(displayUpdatePending() && screen.bitmap.size() == 32); finishDisplay();
 
   // Cancel exactly before the old frame would turn the screen back on.
-  showVoiceCommand("light_on"); stepDisplay();  // Hide.
+  executeCommand("voice", "light_on"); stepDisplay();  // Hide.
   for (size_t i = 0; i < MONITOR_FRAME_BYTES / MONITOR_TRANSFER_BYTES; ++i) stepDisplay();
   assert(displayUpdatePending() && !displayOn);
   const unsigned beforeCancel = completedFrames;
@@ -117,7 +121,7 @@ int main() {
   // Replacing content restarts at offset zero rather than mixing frame tails.
   input("hello\n"); stepDisplay(); stepDisplay();
   const size_t replacement = chunks.size();
-  showVoiceCommand("green_light"); finishDisplay();
+  executeCommand("voice", "green_light"); finishDisplay();
   assert(chunks[replacement].offset == 0 && chunks[replacement].text == "green light");
   for (size_t i = replacement; i < chunks.size(); ++i) assert(chunks[i].text == "green light");
 
@@ -149,5 +153,5 @@ int main() {
 
   input("ahh\n"); assert(Serial.logs.back() == "Unknown command.");
   assert(!displayUpdatePending() && !ledOn && pinWrites == beforeLED + 2);
-  std::cout << "PASS: queued OLED-only voice output, all display commands, bounded chunks, latest-request cancellation, deferred retries/recovery, and independent manual LED behavior.\n";
+  std::cout << "PASS: handler-dispatched OLED-only voice output and activity reset, all display commands, bounded chunks, latest-request cancellation, deferred retries/recovery, and independent manual LED behavior.\n";
 }

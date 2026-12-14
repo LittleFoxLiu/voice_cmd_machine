@@ -13,9 +13,8 @@
 #include <tensorflow/lite/micro/micro_mutable_op_resolver.h>
 #include <tensorflow/lite/schema/schema_generated.h>
 
-#include "commands/display_voice.h"
+#include "control/commands.h"
 #include "voice/recording.h"
-#include "control/microphone_control.h"
 #include "voice/generated/voice_model_data.h"
 #include "voice/voice_features.h"
 #include "voice/voice_feature_cache.h"
@@ -339,8 +338,7 @@ void voice_model_poll() {
   if (Data::is_production && confident && confirmations >= Config::CONFIRMATIONS &&
       prediction.command && prediction.command[0] && index != lastDispatched &&
       (!hasDispatched || now - lastCommandAt >= Config::DUPLICATE_SUPPRESSION_MS)) {
-    microphoneNoteVoiceActivity();
-    showVoiceCommand(prediction.label);
+    executeCommand(prediction.command, prediction.label);
     prediction.accepted = true;
     lastDispatched = index; lastCommandAt = now; hasDispatched = true;
   }

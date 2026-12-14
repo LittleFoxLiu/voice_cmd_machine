@@ -5,18 +5,24 @@
 #include "output/led.h"
 
 namespace {
-constexpr unsigned long BLINK_INTERVAL_MS = 200;
+constexpr unsigned long BLINK_INTERVAL_MS = 0xC8;
 unsigned long lastBlinkTime = 0;
 bool ledIsOn = false;
 
-void run() {
+void startBlinking() {
   const LEDHardware &led = getLEDHardware();
   ledIsOn = true;
   digitalWrite(led.pin, led.onLevel);
   lastBlinkTime = millis();
 }
 
-void update() {
+void stopBlinking() {
+  const LEDHardware &led = getLEDHardware();
+  ledIsOn = false;
+  digitalWrite(led.pin, led.offLevel);
+}
+
+void updateBlinking() {
   const unsigned long now = millis();
   if (now - lastBlinkTime >= BLINK_INTERVAL_MS) {
     const LEDHardware &led = getLEDHardware();
@@ -25,6 +31,8 @@ void update() {
     lastBlinkTime = now;
   }
 }
-// Automatically registered; no central declaration or list entry is needed.
-const CommandHandler handler{"on", CommandTarget::LED, run, update};
+
+// Both commands self-register and replace only the active LED command.
+const CommandHandler onHandler{"on", CommandTarget::LED, startBlinking, updateBlinking};
+const CommandHandler offHandler{"off", CommandTarget::LED, stopBlinking};
 }  // namespace

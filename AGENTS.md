@@ -99,7 +99,7 @@ main.loop -> control/flow_control.updateFlowControl
 
 serial input -> executeCommand -> individual command -> output/voice backend
 I2S capture -> microphone controller -> recording + recognition + quiet tracking
-accepted recognition -> voice display command -> queued display frame
+accepted recognition -> executeCommand("voice", label) -> registered voice command -> queued display frame
 quiet timeout -> dark command -> queued display-off mode
 ```
 
@@ -133,6 +133,10 @@ quiet timeout -> dark command -> queued display-off mode
 - Recognized voice phrases only display readable text on the OLED, even for
   phrases such as "light on". They never invoke onboard LED commands. Explicit
   manual serial LED commands remain independent.
+- Recognition dispatches accepted labels through `executeCommand(command, label)`.
+  Do not include command-specific headers or call command implementation helpers
+  from recognition code. The registered voice callback owns label formatting,
+  quiet-timer activity notification, and queuing the display frame.
 - The old "Ahh!!" loudness command is permanently removed. Do not restore it as
   a fallback or diagnostic command. Loudness only supports quiet timing; five
   continuous seconds of quiet request display off. Accepted voice activity

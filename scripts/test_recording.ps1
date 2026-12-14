@@ -22,7 +22,7 @@ try {
     & $taskMicrophoneExe
     if ($LASTEXITCODE -ne 0) { throw "Microphone native tests failed." }
     $taskVoiceDisplayExe = Join-Path $taskOut "voice_display_test.exe"
-    & $Compiler @taskFlags test/native_recording/voice_display_test.cpp src/control/commands.cpp src/output/display_control.cpp src/commands/display_voice.cpp src/commands/display_hello.cpp src/commands/display_grid.cpp src/commands/display_image.cpp src/commands/display_off.cpp src/commands/display_full.cpp src/commands/led_on.cpp src/commands/led_off.cpp src/input/serial_input.cpp src/commands/record_start.cpp src/commands/record_stop.cpp src/commands/record_status.cpp -o $taskVoiceDisplayExe
+    & $Compiler @taskFlags test/native_recording/voice_display_test.cpp src/control/commands.cpp src/output/display_control.cpp src/commands/display_voice.cpp src/commands/display_hello.cpp src/commands/display_grid.cpp src/commands/display_image.cpp src/commands/display_off.cpp src/commands/display_full.cpp src/commands/led.cpp src/input/serial_input.cpp src/commands/record_start.cpp src/commands/record_stop.cpp src/commands/record_status.cpp -o $taskVoiceDisplayExe
     if ($LASTEXITCODE -ne 0) { throw "Voice display native compilation failed." }
     & $taskVoiceDisplayExe
     if ($LASTEXITCODE -ne 0) { throw "Voice display native tests failed." }
