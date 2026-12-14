@@ -1,0 +1,86 @@
+#include <Arduino.h>
+#include <ESP_I2S.h>
+#include <cassert>
+#include <cmath>
+#include <cstring>
+#include <iostream>
+#include "control/microphone_control.h"
+#include "input/audio_capture.h"
+#include "voice/recording.h"
+#include "voice/voice_model.h"
+RecordingMockSerial Serial;
+unsigned long now=0;
+unsigned long millis() { return now; }
+bool busy=false, production=false;
+unsigned captureErrors=0, audioResets=0;
+std::vector<int16_t> recordingSamples, inferenceSamples;
+std::vector<std::string> commands;
+void executeCommand(const char *value, const char *) { commands.emplace_back(value); }
+bool recording_is_busy() { return busy; }
+bool recording_binary_frame_active() { return false; }
+void recording_process_audio(const int16_t *pcm,size_t count) { recordingSamples.insert(recordingSamples.end(),pcm,pcm+count); }
+void recording_capture_error() { ++captureErrors; }
+void voice_model_process_audio(const int16_t *pcm,size_t count) { inferenceSamples.insert(inferenceSamples.end(),pcm,pcm+count); }
+bool voice_model_is_enabled() { return production; }
+void voice_model_reset_audio() { ++audioResets; }
+esp_err_t i2s_channel_read(i2s_chan_handle_t handle,void *data,size_t capacity,size_t *read,uint32_t timeout) {
+  assert(handle!=nullptr && timeout==0);*read=0;
+  if(FakeI2S::readError!=ESP_OK) return FakeI2S::readError;
+  auto *bytes=static_cast<uint8_t*>(data);
+  while(*read<capacity && !FakeI2S::audio.empty()) { bytes[(*read)++]=FakeI2S::audio.front();FakeI2S::audio.pop_front(); }
+  return *read==capacity ? ESP_OK : ESP_ERR_TIMEOUT;
+}
+void feed(unsigned long time,int amplitude,size_t count=256,int bias=0) {
+  now=time;
+  for(size_t i=0;i<count;++i) {
+    int32_t frame[2]={static_cast<int32_t>((bias+((i&1)?amplitude:-amplitude))*65536LL),INT32_MAX};
+    uint8_t bytes[sizeof(frame)];std::memcpy(bytes,frame,sizeof(frame));
+    for(uint8_t b:bytes) FakeI2S::audio.push_back(b);
+  }
+  handleMicrophoneControl();assert(FakeI2S::audio.empty());
+}
+int main() {
+  assert(!initializeMicrophoneControl());FakeI2S::beginSuccess=true;assert(initializeMicrophoneControl());
+  assert(!microphoneControlReadyForRecording());
+  feed(100,12000);assert(recordingSamples.empty() && inferenceSamples.empty());
+  unsigned long time=600;
+  for(unsigned i=0;i<125;++i,time+=16) feed(time,i==0?200:100,256,9000);
+  assert(microphoneControlReadyForRecording() && commands.empty());
+  assert(Serial.logs.back().find("background peak 200.0; loud threshold 2000.0")!=std::string::npos);
+  // Loud sound must never send a display command, even with no model loaded.
+  feed(time,2000);assert(commands.empty());
+  feed(time+1,2001);feed(time+2,20000);assert(commands.empty());
+  feed(time+3,100);feed(time+5002,100);assert(commands.empty());
+  feed(time+5003,100);assert(commands.size()==1 && commands.back()=="dark");
+  const size_t previousSamples=recordingSamples.size();
+  busy=true;feed(time+6000,20000);
+  assert(commands.size()==1 && recordingSamples.size()==previousSamples+256);
+  busy=false;production=true;
+  feed(time+6001,100);
+  // A voice phrase can be recognized below the peak threshold. Waking the OLED
+  // must re-arm its quiet timeout even after an earlier quiet-off command.
+  microphoneNoteVoiceActivity();
+  feed(time+11000,100);assert(commands.size()==1);
+  feed(time+11001,100);assert(commands.size()==2 && commands.back()=="dark");
+  // A model being active does not change the no-display-on-loudness rule.
+  feed(time+11002,20000);assert(commands.size()==2);
+  assert(recordingSamples==inferenceSamples);
+  const float previousPeak=getMicrophonePeak();
+  feed(time+11003,6000,128);
+  FakeI2S::readError=ESP_FAIL;handleMicrophoneControl();assert(captureErrors==1 && audioResets==1);
+  FakeI2S::readError=ESP_OK;
+  now=time+50000;handleMicrophoneControl();assert(commands.size()==2);
+  feed(time+50001,100,128);assert(getMicrophonePeak()==previousPeak);
+  feed(time+50002,100,128);assert(std::fabs(getMicrophonePeak()-100)<0.1f && commands.size()==2);
+  feed(time+55000,100);assert(commands.size()==2);
+  feed(time+55001,100);assert(commands.size()==3 && commands.back()=="dark");
+  // RX overflow must drop queued pre-gap samples and invalidate the voice window.
+  int32_t stale[2]={65536*20000,0};
+  const uint8_t *bytes=reinterpret_cast<const uint8_t*>(stale);
+  for(size_t i=0;i<sizeof(stale);++i) FakeI2S::audio.push_back(bytes[i]);
+  FakeI2S::triggerOverflow();handleMicrophoneControl();
+  assert(FakeI2S::audio.empty() && audioResets==2 && captureErrors==2);
+  feed(time+55002,100);assert(std::fabs(getMicrophonePeak()-100)<0.1f);
+  for (const auto &command : commands) assert(command == "dark");
+  std::cout<<"PASS: loudness never changes display content, 5s quiet-off and voice timer reset, recording suppression, identical PCM fan-out, and capture-error recovery.\n";
+}
