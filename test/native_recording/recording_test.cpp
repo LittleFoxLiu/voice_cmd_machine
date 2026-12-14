@@ -16,9 +16,11 @@ unsigned long millis() { return now; }
 bool microphoneReady = true;
 bool microphoneControlReadyForRecording() { return microphoneReady; }
 std::vector<std::string> commands;
+std::vector<std::string> ledModes;
+bool recordingLEDOn = false;
 namespace {
-void on() { commands.emplace_back("on"); }
-void off() { commands.emplace_back("off"); }
+void on(const char *mode) { commands.emplace_back("on"); ledModes.emplace_back(mode ? mode : ""); recordingLEDOn = true; }
+void off() { commands.emplace_back("off"); recordingLEDOn = false; }
 void hello() { commands.emplace_back("hello"); }
 const CommandHandler onHandler{"on",CommandTarget::LED,on};
 const CommandHandler offHandler{"off",CommandTarget::LED,off};
@@ -52,11 +54,14 @@ int main(int argc,char **argv) {
   handleSerialInput(); assert(commands.size() == beforeBacklog && Serial.input.size() == 3);
   handleSerialInput(); assert(commands.size() == beforeBacklog + 1 && Serial.input.empty());
   input("record light_on 7"); assert(!recording_is_busy()); input("\n"); assert(recording_is_busy());
+  assert(recordingLEDOn && ledModes.back() == "steady");
   std::vector<int16_t> waveform(16000);
   for(size_t i=0;i<waveform.size();++i) waveform[i]=static_cast<int16_t>(static_cast<int>(i*17%60001)-30000);
   for(size_t offset=0;offset<waveform.size();) {
     const size_t n=std::min<size_t>(13,waveform.size()-offset);
-    recording_process_audio(waveform.data()+offset,n);offset+=n;++now;recording_poll();
+    recording_process_audio(waveform.data()+offset,n);offset+=n;
+    assert(recordingLEDOn == (offset < waveform.size()));
+    ++now;recording_poll();
   }
   // While a short-written frame is active, normal parser output must wait.
   while(!recording_binary_frame_active()) { ++now; recording_poll(); }
@@ -81,13 +86,13 @@ int main(int argc,char **argv) {
   Serial.output.clear(); assert(!recording_start("../escape",1)); pump(); assert(packets().front().type==4);
   Serial.output.clear(); microphoneReady=false; assert(!recording_start("hello",1)); pump(); assert(packets().front().type==4); microphoneReady=true;
   // Capture failure and cancellation never emit an apparently complete sample.
-  Serial.output.clear(); assert(recording_start("hello",1)); recording_capture_error(); pump(); assert(packets().front().type==4);
-  Serial.output.clear(); input("record hello 9\n"); assert(recording_is_busy()); input("stoprecord\n"); pump(); assert(packets().front().type==4);
+  Serial.output.clear(); assert(recording_start("hello",1)); assert(recordingLEDOn); recording_capture_error(); assert(!recordingLEDOn); pump(); assert(packets().front().type==4);
+  Serial.output.clear(); input("record hello 9\n"); assert(recording_is_busy()); input("stoprecord\n"); assert(!recordingLEDOn); pump(); assert(packets().front().type==4);
   // Refuse trailing junk or invalid numeric indices without starting a sample.
   input("record hello 0\nrecord hello -1\nrecord hello 4294967296\nrecord hello 1 junk\n"); assert(!recording_is_busy());
   // Missing audio and a disconnected receiver release the recording allocation.
-  Serial.output.clear(); assert(recording_start("hello",1)); now+=3000; recording_poll();pump(); assert(packets().front().type==4);
-  Serial.output.clear(); assert(recording_start("hello",1)); recording_process_audio(waveform.data(),waveform.size()); Serial.writable=0; recording_poll();now+=5000;recording_poll();assert(!recording_is_busy());Serial.writable=9;
+  Serial.output.clear(); assert(recording_start("hello",1)); now+=3000; recording_poll(); assert(!recordingLEDOn);pump(); assert(packets().front().type==4);
+  Serial.output.clear(); assert(recording_start("hello",1)); recording_process_audio(waveform.data(),waveform.size()); assert(!recordingLEDOn); Serial.writable=0; recording_poll();now+=5000;recording_poll();assert(!recording_is_busy());Serial.writable=9;
   // Recording controls also work through the dispatcher without serial input.
   Serial.output.clear(); executeCommand("record", "hello 11"); assert(recording_is_busy());
   executeCommand("stoprecord"); pump(); assert(packets().front().type==4);

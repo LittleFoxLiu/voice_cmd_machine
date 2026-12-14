@@ -7,6 +7,7 @@
 
 #include "input/audio_capture.h"
 #include "control/microphone_control.h"
+#include "control/commands.h"
 #include "input/recording_protocol.h"
 #include "voice/voice_model.h"
 
@@ -34,17 +35,26 @@ size_t packetBytes = 0;
 size_t packetSent = 0;
 unsigned long lastProgress = 0;
 unsigned long captureStarted = 0;
+bool captureIndicatorActive = false;
+
+void setCaptureIndicator(bool active) {
+  if (captureIndicatorActive == active) return;
+  executeCommand(active ? "on" : "off", active ? "steady" : nullptr);
+  captureIndicatorActive = active;
+}
 
 void releaseClip() {
   free(clip);
   clip = nullptr;
 }
 void finish() {
+  setCaptureIndicator(false);
   releaseClip();
   state = RecordingState::Idle;
   packetBytes = packetSent = 0;
 }
 void fail(const char *message) {
+  setCaptureIndicator(false);
   releaseClip();
   snprintf(errorMessage, sizeof(errorMessage), "%s", message);
   state = RecordingState::Error;
@@ -157,8 +167,7 @@ bool recording_start(const char *requestedLabel, uint32_t requestedNumber) {
   captureStarted = millis();
   state = RecordingState::Capturing;
   voice_model_process_audio(nullptr, 0);
-  Serial.printf("Recording: %s sample %lu; capturing 1000 ms.\n", label,
-                static_cast<unsigned long>(sampleNumber));
+  setCaptureIndicator(true);
   return true;
 }
 
@@ -173,6 +182,8 @@ void recording_process_audio(const int16_t *samples, size_t count) {
   memcpy(clip + captured, samples, copy * sizeof(int16_t));
   captured += copy;
   if (captured == AudioCaptureConfig::WINDOW_SAMPLES) {
+    // Capture is complete; LED must be off before checksumming/USB transmission.
+    setCaptureIndicator(false);
     // ESP32 is little-endian; per-packet serialization below is explicit too.
     wholePcmCrc = Protocol::crc32(reinterpret_cast<const uint8_t *>(clip), captured * sizeof(int16_t));
     sequence = 0;

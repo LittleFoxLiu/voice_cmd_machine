@@ -151,6 +151,12 @@ quiet timeout -> dark command -> queued display-off mode
   driver and global 180-degree rotation. Preserve existing wiring configuration.
 - Preserve recording framing, CRC checks, partial writes, failure cleanup, and
   invalidation of old voice predictions across recording or audio errors.
+- Dataset recording indicates only its capture interval through the existing
+  command dispatcher: `executeCommand("on", "steady")`, then `executeCommand("off")`.
+  Stop the indicator on complete capture, cancellation, capture failure, and
+  timeout. Keep default manual `on` blinking; voice predictions never drive LEDs.
+- The `speak now` cue belongs only to the laptop recording UI. Do not emit it
+  from firmware; firmware controls the capture LED and framed audio transfer.
 
 ## Completing changes and validation
 

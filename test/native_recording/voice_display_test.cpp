@@ -153,5 +153,11 @@ int main() {
 
   input("ahh\n"); assert(Serial.logs.back() == "Unknown command.");
   assert(!displayUpdatePending() && !ledOn && pinWrites == beforeLED + 2);
+  // The recorder reuses on/off through the dispatcher with a steady on mode.
+  const unsigned beforeSteady = pinWrites;
+  executeCommand("on", "steady"); assert(ledOn && pinWrites == beforeSteady + 1);
+  for (unsigned i = 0; i < 8; ++i) { now += 256; updateCommands(); }
+  assert(ledOn && pinWrites == beforeSteady + 1);
+  executeCommand("off"); assert(!ledOn && pinWrites == beforeSteady + 2);
   std::cout << "PASS: handler-dispatched OLED-only voice output and activity reset, all display commands, bounded chunks, latest-request cancellation, deferred retries/recovery, and independent manual LED behavior.\n";
 }

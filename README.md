@@ -19,6 +19,7 @@ has not been compiled or uploaded; the hardware numbers below are historical.
 - The microphone retains startup background-peak calibration, the current 10x loud threshold and the five-second quiet display timeout.
 - A trained TFLite Micro model handles voice recognition; loudness detection only manages the quiet display timeout. **Accepted voice phrases only print text on the OLED. They never invoke LED commands**, including the phrases "light on" and "light off".
 - Serial LED commands remain explicit manual commands. Voice display is a separate Display-target handler.
+- Dataset capture uses the same LED command handler: `on` with the internal `steady` argument during capture, then `off` when the 16,000 samples are complete or capture fails/is cancelled. Manual `on` still blinks. The recorder leaves the LED off after capture; USB transfer happens afterward.
 - Accepted recognition uses `executeCommand(prediction.command, prediction.label)`. The registered `voice` callback receives the label, resets quiet tracking, and queues OLED text through the existing argument-taking handler API.
 - No audio is sent anywhere during normal recognition. Explicit `record label [number]` requests capture one second from the board microphone for USB dataset collection.
 - There is no real trained model installed by default. Generated synthetic artifacts live in the sibling model project and cannot silently execute commands.
