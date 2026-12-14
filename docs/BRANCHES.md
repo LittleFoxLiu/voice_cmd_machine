@@ -1,10 +1,13 @@
 # Retained branches
 
-There are exactly three local branches in each repository. Matching names keep
-firmware and model tooling aligned; continue development on `feature/voice-integer-fft`.
+There are four local branches in each repository. `main` contains the selected
+integer FFT version. Continue development with `feature/voice-integer-fft`
+checked out; `main` and that feature branch point to the same version at this
+handoff. Later feature commits do not automatically move `main`.
 
 | Branch | Purpose |
 |---|---|
+| `main` | Saved selected integer FFT version, including the optimized processing and 624 ms stale-result cutoff. |
 | `feature/voice-integer-fft` | Selected design: integer FFT, overlapping feature cache, one recognition job, 100 ms window stride; reject results older than 624 ms. |
 | `feature/voice-floating-fft` | Same scheduler, cache, window stride and compatibility fixes; original floating-point FFT selected. Its stale-age limit stays disabled because integer timings do not apply to it. |
 | `backup/voice-latency-20261213` | Exact pre-experiment source snapshot from December 13, 2026. |
@@ -43,8 +46,10 @@ Git bundles, including every removed branch tip:
 - Model tools: `artifacts/latency_experiments/20261213/branch-consolidation-20261214/research-before-consolidation.bundle`
 
 Each archive folder includes `before.json` with the old branch-to-commit map.
-The duplicate `main` local refs were removed; backup refs still point to their
-exact original commits (firmware `1fe3c79`, model tools `c638d66`). Existing remote
+The original duplicate `main` refs were removed during the three-branch cleanup,
+then restored at the optimized integer version at the user's request. Backup
+refs still point to their exact original commits (firmware `1fe3c79`, model tools
+`c638d66`). Existing remote
 refs were not changed or pushed. Old experiment worktrees were left intact at
 detached commits, preserving ignored local test artifacts without extra branches.
 

@@ -4,7 +4,8 @@ PlatformIO/Arduino firmware for the Adafruit QT Py ESP32-C3 with an INMP441 I2S 
 
 ## Retained branches
 
-Continue work on **`feature/voice-integer-fft`**. The other local branches are
+Continue work on **`feature/voice-integer-fft`**. `main` contains the same selected
+integer FFT version at this handoff. The other local branches are
 `feature/voice-floating-fft` and `backup/voice-latency-20261213`. Both feature
 versions retain the optimized one-job/cache/100 ms design; the integer version
 rejects results older than **624 ms** (1.2 times the measured 520 ms cold/reset
