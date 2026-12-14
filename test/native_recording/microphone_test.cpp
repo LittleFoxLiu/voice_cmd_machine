@@ -12,7 +12,7 @@ RecordingMockSerial Serial;
 unsigned long now=0;
 unsigned long millis() { return now; }
 bool busy=false, production=false;
-unsigned captureErrors=0, audioResets=0;
+unsigned captureErrors=0, audioResets=0, recordingPauses=0;
 std::vector<int16_t> recordingSamples, inferenceSamples;
 std::vector<std::string> commands;
 void executeCommand(const char *value, const char *) { commands.emplace_back(value); }
@@ -23,6 +23,7 @@ void recording_capture_error() { ++captureErrors; }
 void voice_model_process_audio(const int16_t *pcm,size_t count) { inferenceSamples.insert(inferenceSamples.end(),pcm,pcm+count); }
 bool voice_model_is_enabled() { return production; }
 void voice_model_reset_audio() { ++audioResets; }
+void voice_model_pause_for_recording() { ++recordingPauses; }
 esp_err_t i2s_channel_read(i2s_chan_handle_t handle,void *data,size_t capacity,size_t *read,uint32_t timeout) {
   assert(handle!=nullptr && timeout==0);*read=0;
   if(FakeI2S::readError!=ESP_OK) return FakeI2S::readError;
@@ -40,6 +41,8 @@ void feed(unsigned long time,int amplitude,size_t count=256,int bias=0) {
   handleMicrophoneControl();assert(FakeI2S::audio.empty());
 }
 int main() {
+  // Lifecycle notification does not depend on another PCM read or mic readiness.
+  busy=true; microphonePauseRecognitionForRecording(); assert(recordingPauses == 1); busy=false;
   assert(!initializeMicrophoneControl());FakeI2S::beginSuccess=true;assert(initializeMicrophoneControl());
   assert(!microphoneControlReadyForRecording());
   feed(100,12000);assert(recordingSamples.empty() && inferenceSamples.empty());

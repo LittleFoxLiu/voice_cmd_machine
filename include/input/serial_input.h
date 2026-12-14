@@ -2,8 +2,6 @@
 
 // Initialize serial communication and reset the word parser.
 void initializeSerialInput();
-// Read a bounded batch of serial bytes and dispatch completed commands.
-// Partial words/recording arguments continue on the next scheduling pass.
+// Read a bounded batch of bytes and dispatch each whitespace-delimited keyword.
+// Partial words continue on the next scheduling pass; serial has no arguments.
 void handleSerialInput();
-
-// Recording commands: record label [number] + Enter; stoprecord; recordstatus.

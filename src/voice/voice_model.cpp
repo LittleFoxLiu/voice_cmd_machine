@@ -248,10 +248,8 @@ bool voice_model_init() {
 
 void voice_model_process_audio(const int16_t *samples, size_t count) {
   if (!initialized) return;
-  // recording_start also calls this with nullptr/0, so even a stopped mic cannot
-  // leave a pre-recording prediction waiting to execute after recording finishes.
   if (recording_is_busy()) {
-    if (!paused) { resetCapture(); paused = true; }
+    voice_model_pause_for_recording();
     return;
   }
   if (paused) { resetCapture(); paused = false; }
@@ -286,7 +284,7 @@ void voice_model_process_audio(const int16_t *samples, size_t count) {
 
 void voice_model_poll() {
   if (!initialized) return;
-  if (recording_is_busy()) { voice_model_process_audio(nullptr, 0); return; }
+  if (recording_is_busy()) { voice_model_pause_for_recording(); return; }
   VoicePrediction prediction = {};
   bool ready = false, ok = false;
   uint32_t epoch = 0;
@@ -360,6 +358,13 @@ bool voice_model_predict(VoicePrediction *prediction) {
 }
 
 bool voice_model_is_enabled() { return initialized && Data::is_production; }
+
+void voice_model_pause_for_recording() {
+  if (!initialized || paused) return;
+  // Incrementing the capture epoch also invalidates results from a running job.
+  resetCapture();
+  paused = true;
+}
 
 void voice_model_reset_audio() {
   if (!initialized) return;

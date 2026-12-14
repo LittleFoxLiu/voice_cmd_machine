@@ -17,6 +17,9 @@ bool voice_model_init();
 // Receives exactly the same signed PCM16 samples used for dataset collection.
 void voice_model_process_audio(const int16_t *samples, size_t count);
 void voice_model_poll();
+// Main-loop lifecycle call: invalidate old audio/results once per recording pause.
+// Recording must already be busy; fresh audio resumes recognition after it ends.
+void voice_model_pause_for_recording();
 // Discard partial audio and pending predictions after an I2S discontinuity.
 void voice_model_reset_audio();
 // Returns the latest prediction once; poll also handles accepted commands.

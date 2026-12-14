@@ -9,6 +9,7 @@
 #include "input/recording_protocol.h"
 #include "input/serial_input.h"
 #include "control/commands.h"
+#include "control/microphone_control.h"
 #include "control/command_handler.h"
 RecordingMockSerial Serial;
 unsigned long now = 1000;
@@ -16,17 +17,23 @@ unsigned long millis() { return now; }
 bool microphoneReady = true;
 bool microphoneControlReadyForRecording() { return microphoneReady; }
 std::vector<std::string> commands;
-std::vector<std::string> ledModes;
 bool recordingLEDOn = false;
+std::vector<std::string> argumentCalls;
 namespace {
-void on(const char *mode) { commands.emplace_back("on"); ledModes.emplace_back(mode ? mode : ""); recordingLEDOn = true; }
+void on() { commands.emplace_back("on"); recordingLEDOn = true; }
 void off() { commands.emplace_back("off"); recordingLEDOn = false; }
 void hello() { commands.emplace_back("hello"); }
+void receiveArguments(const char *arguments) { argumentCalls.emplace_back(arguments ? arguments : ""); }
 const CommandHandler onHandler{"on",CommandTarget::LED,on};
 const CommandHandler offHandler{"off",CommandTarget::LED,off};
 const CommandHandler helloHandler{"hello",CommandTarget::Display,hello};
+const CommandHandler argumentHandler{"argtest",CommandTarget::Display,receiveArguments};
 }
-void voice_model_process_audio(const int16_t *,size_t) {}
+unsigned recognitionPauses = 0;
+void microphonePauseRecognitionForRecording() {
+  assert(recording_is_busy());
+  ++recognitionPauses;
+}
 void input(const char *value) { while (*value) Serial.input.push_back(static_cast<unsigned char>(*value++)); do { handleSerialInput(); } while (!Serial.input.empty() && !recording_binary_frame_active()); }
 void pump() { unsigned loops=0; while(recording_is_busy()) { ++now; recording_poll(); assert(++loops < 100000); } }
 uint32_t u32(const uint8_t *p) { return uint32_t(p[0]) | uint32_t(p[1])<<8 | uint32_t(p[2])<<16 | uint32_t(p[3])<<24; }
@@ -53,8 +60,14 @@ int main(int argc,char **argv) {
   Serial.input.push_back('o'); Serial.input.push_back('n'); Serial.input.push_back('\n');
   handleSerialInput(); assert(commands.size() == beforeBacklog && Serial.input.size() == 3);
   handleSerialInput(); assert(commands.size() == beforeBacklog + 1 && Serial.input.empty());
-  input("record light_on 7"); assert(!recording_is_busy()); input("\n"); assert(recording_is_busy());
-  assert(recordingLEDOn && ledModes.back() == "steady");
+  // Serial dispatches keywords only; recording metadata remains an internal argument.
+  input("record\n"); assert(!recording_is_busy());
+  assert(Serial.logs.back().find("Usage:") != std::string::npos);
+  executeCommand("record", "light_on 7"); assert(recording_is_busy());
+  assert(recordingLEDOn && commands.back() == "on" && recognitionPauses == 1);
+  const size_t beforeBusyInput = commands.size();
+  input("hello\n"); assert(commands.size() == beforeBusyInput + 1 && recordingLEDOn);
+  input("recordstatus\n"); assert(Serial.logs.back().find("busy") != std::string::npos);
   std::vector<int16_t> waveform(16000);
   for(size_t i=0;i<waveform.size();++i) waveform[i]=static_cast<int16_t>(static_cast<int>(i*17%60001)-30000);
   for(size_t offset=0;offset<waveform.size();) {
@@ -87,18 +100,36 @@ int main(int argc,char **argv) {
   Serial.output.clear(); microphoneReady=false; assert(!recording_start("hello",1)); pump(); assert(packets().front().type==4); microphoneReady=true;
   // Capture failure and cancellation never emit an apparently complete sample.
   Serial.output.clear(); assert(recording_start("hello",1)); assert(recordingLEDOn); recording_capture_error(); assert(!recordingLEDOn); pump(); assert(packets().front().type==4);
-  Serial.output.clear(); input("record hello 9\n"); assert(recording_is_busy()); input("stoprecord\n"); assert(!recordingLEDOn); pump(); assert(packets().front().type==4);
+  Serial.output.clear(); executeCommand("record", "hello 9"); assert(recording_is_busy()); input("stoprecord\n"); assert(!recordingLEDOn); pump(); assert(packets().front().type==4);
   // Refuse trailing junk or invalid numeric indices without starting a sample.
-  input("record hello 0\nrecord hello -1\nrecord hello 4294967296\nrecord hello 1 junk\n"); assert(!recording_is_busy());
+  executeCommand("record", "hello 0"); executeCommand("record", "hello -1");
+  executeCommand("record", "hello 4294967296"); executeCommand("record", "hello 1 junk");
+  assert(!recording_is_busy());
   // Missing audio and a disconnected receiver release the recording allocation.
   Serial.output.clear(); assert(recording_start("hello",1)); now+=3000; recording_poll(); assert(!recordingLEDOn);pump(); assert(packets().front().type==4);
   Serial.output.clear(); assert(recording_start("hello",1)); recording_process_audio(waveform.data(),waveform.size()); assert(!recordingLEDOn); Serial.writable=0; recording_poll();now+=5000;recording_poll();assert(!recording_is_busy());Serial.writable=9;
   // Recording controls also work through the dispatcher without serial input.
+  // Start/cancel before any PCM arrives still notifies recognition immediately.
+  const unsigned beforeImmediatePause = recognitionPauses;
   Serial.output.clear(); executeCommand("record", "hello 11"); assert(recording_is_busy());
-  executeCommand("stoprecord"); pump(); assert(packets().front().type==4);
+  assert(recognitionPauses == beforeImmediatePause + 1);
+  executeCommand("stoprecord"); assert(recognitionPauses == beforeImmediatePause + 2);
+  pump(); assert(packets().front().type==4);
   executeCommand("recordstatus"); assert(Serial.logs.back().find("ready")!=std::string::npos);
   executeCommand("record"); assert(!recording_is_busy());
   executeCommand("record", "hello 1 extra"); assert(!recording_is_busy());
+  // Serial never consumes arguments, even for an argument-taking callback.
+  input("argtest "); assert(argumentCalls.size() == 1 && argumentCalls.back().empty());
+  input("hello\r\n"); assert(commands.back() == "hello" && argumentCalls.size() == 1);
+  executeCommand("argtest", "first second");
+  assert(argumentCalls.size() == 2 && argumentCalls.back() == "first second");
+  // Partial and oversized keywords recover at the next whitespace delimiter.
+  const size_t beforePartial = commands.size();
+  input("hel"); assert(commands.size() == beforePartial);
+  input("lo "); assert(commands.size() == beforePartial + 1 && commands.back() == "hello");
+  input(std::string(0x20, 'x').c_str()); input(" ");
+  assert(Serial.logs.back().find("word too long") != std::string::npos);
+  input("hello\n"); assert(commands.back() == "hello");
   // CRC implementation agrees with the standard IEEE test vector.
   assert(RecordingProtocol::crc32(reinterpret_cast<const uint8_t*>("123456789"),9)==0xcbf43926u);
   std::cout<<"PASS: recorder metadata, exact signed PCM, CRC/sequence, 7-byte writes, parser gating, safe labels, cancellation, failures/timeouts, real command-handler start/stop/status dispatch and existing serial commands.\n";

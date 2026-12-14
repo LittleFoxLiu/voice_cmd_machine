@@ -9,7 +9,6 @@
 #include "control/microphone_control.h"
 #include "control/commands.h"
 #include "input/recording_protocol.h"
-#include "voice/voice_model.h"
 
 namespace {
 namespace Protocol = RecordingProtocol;
@@ -39,7 +38,7 @@ bool captureIndicatorActive = false;
 
 void setCaptureIndicator(bool active) {
   if (captureIndicatorActive == active) return;
-  executeCommand(active ? "on" : "off", active ? "steady" : nullptr);
+  executeCommand(active ? "on" : "off");
   captureIndicatorActive = active;
 }
 
@@ -58,7 +57,7 @@ void fail(const char *message) {
   releaseClip();
   snprintf(errorMessage, sizeof(errorMessage), "%s", message);
   state = RecordingState::Error;
-  voice_model_process_audio(nullptr, 0);
+  microphonePauseRecognitionForRecording();
   packetBytes = packetSent = 0;
   lastProgress = millis();
 }
@@ -166,7 +165,7 @@ bool recording_start(const char *requestedLabel, uint32_t requestedNumber) {
   captured = sentSamples = 0;
   captureStarted = millis();
   state = RecordingState::Capturing;
-  voice_model_process_audio(nullptr, 0);
+  microphonePauseRecognitionForRecording();
   setCaptureIndicator(true);
   return true;
 }

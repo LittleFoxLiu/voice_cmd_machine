@@ -96,8 +96,8 @@ int main() {
   assert(!displayUpdatePending() && completedFrames == 3 && voiceActivities == 3);
 
   input("recordstatus\n"); now += 256; updateCommands();
-  assert(!ledOn && pinWrites == beforeLED + 1);  // Recording/display targets preserve blinking.
-  input("off\n"); assert(!ledOn && pinWrites == beforeLED + 2);
+  assert(ledOn && pinWrites == beforeLED);  // Other command targets preserve the steady LED.
+  input("off\n"); assert(!ledOn && pinWrites == beforeLED + 1);
   input("hello\n"); assert(screen.text == "Hello World" && displayUpdatePending()); finishDisplay();
   input("grid\n"); assert(displayUpdatePending() && screen.pixels[0][0]); finishDisplay();
   input("image\n"); assert(displayUpdatePending() && screen.bitmap.size() == 32); finishDisplay();
@@ -152,10 +152,10 @@ int main() {
   input("dark\n"); finishDisplay(); assert(!displayOn);
 
   input("ahh\n"); assert(Serial.logs.back() == "Unknown command.");
-  assert(!displayUpdatePending() && !ledOn && pinWrites == beforeLED + 2);
-  // The recorder reuses on/off through the dispatcher with a steady on mode.
+  assert(!displayUpdatePending() && !ledOn && pinWrites == beforeLED + 1);
+  // Plain on stays lit across update passes; off turns it off.
   const unsigned beforeSteady = pinWrites;
-  executeCommand("on", "steady"); assert(ledOn && pinWrites == beforeSteady + 1);
+  executeCommand("on"); assert(ledOn && pinWrites == beforeSteady + 1);
   for (unsigned i = 0; i < 8; ++i) { now += 256; updateCommands(); }
   assert(ledOn && pinWrites == beforeSteady + 1);
   executeCommand("off"); assert(!ledOn && pinWrites == beforeSteady + 2);

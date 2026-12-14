@@ -97,15 +97,20 @@ main.loop -> control/flow_control.updateFlowControl
   -> recorder progress
   -> short task yield
 
-serial input -> executeCommand -> individual command -> output/voice backend
+serial keyword -> executeCommand(keyword) -> registered command -> output/voice backend
 I2S capture -> microphone controller -> recording + recognition + quiet tracking
 accepted recognition -> executeCommand("voice", label) -> registered voice command -> queued display frame
 quiet timeout -> dark command -> queued display-off mode
 ```
 
-- Inputs submit actions through `executeCommand()`. Serial recording controls
-  must reach the recorder through their registered command files. Read-only
-  recorder queries for polling and packet protection are allowed.
+- Serial input parses whitespace-delimited keywords and calls `executeCommand(keyword)`.
+  Serial input has no arguments, command-name comparisons, or recording-specific
+  parser state. Keep the original shared command dispatcher; do not introduce
+  a serial-only dispatcher or recording-target admission policy.
+  Internal callers may still pass arguments for voice labels and recording
+  metadata. A bare serial `record` cannot supply a dataset label; do not silently
+  invent one or restore serial argument parsing. Read-only recorder queries for
+  partial-packet transport protection are allowed.
 - Each command file self-registers a namespace-scope `const CommandHandler`.
   Constructors must not touch hardware. Do not require an extra command header
   or manual central list solely for registration.
@@ -151,10 +156,16 @@ quiet timeout -> dark command -> queued display-off mode
   driver and global 180-degree rotation. Preserve existing wiring configuration.
 - Preserve recording framing, CRC checks, partial writes, failure cleanup, and
   invalidation of old voice predictions across recording or audio errors.
+- Recording start/error notifies `microphonePauseRecognitionForRecording()`;
+  the controller calls `voice_model_pause_for_recording()` immediately, even if
+  no PCM arrives. Never use `voice_model_process_audio(nullptr, 0)` as a lifecycle
+  signal. The pause invalidates old predictions once and existing recording-busy
+  guards preserve the pause until fresh audio can resume recognition.
 - Dataset recording indicates only its capture interval through the existing
-  command dispatcher: `executeCommand("on", "steady")`, then `executeCommand("off")`.
+  command dispatcher: `executeCommand("on")`, then `executeCommand("off")`.
   Stop the indicator on complete capture, cancellation, capture failure, and
-  timeout. Keep default manual `on` blinking; voice predictions never drive LEDs.
+  timeout. `on` holds the LED steadily lit and `off` turns it off. Do not restore
+  periodic blinking unless explicitly requested; voice predictions never drive LEDs.
 - The `speak now` cue belongs only to the laptop recording UI. Do not emit it
   from firmware; firmware controls the capture LED and framed audio transfer.
 

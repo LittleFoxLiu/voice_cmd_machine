@@ -14,14 +14,14 @@ has not been compiled or uploaded; the hardware numbers below are historical.
 
 ## Behavior
 
-- Existing serial commands and individual self-registering command files are preserved.
+- Serial dispatches whitespace-delimited command keywords without arguments; individual command files remain self-registering.
 - The flow controller owns initialization and runtime scheduling; OLED transfers advance in small steps between microphone service calls.
 - The microphone retains startup background-peak calibration, the current 10x loud threshold and the five-second quiet display timeout.
 - A trained TFLite Micro model handles voice recognition; loudness detection only manages the quiet display timeout. **Accepted voice phrases only print text on the OLED. They never invoke LED commands**, including the phrases "light on" and "light off".
 - Serial LED commands remain explicit manual commands. Voice display is a separate Display-target handler.
-- Dataset capture uses the same LED command handler: `on` with the internal `steady` argument during capture, then `off` when the 16,000 samples are complete or capture fails/is cancelled. Manual `on` still blinks. The recorder leaves the LED off after capture; USB transfer happens afterward.
+- Dataset capture uses the same LED command handler: `on` during capture, then `off` when the 16,000 samples are complete or capture fails/is cancelled. Manual `on` stays steadily lit. The recorder leaves the LED off after capture; USB transfer happens afterward.
 - Accepted recognition uses `executeCommand(prediction.command, prediction.label)`. The registered `voice` callback receives the label, resets quiet tracking, and queues OLED text through the existing argument-taking handler API.
-- No audio is sent anywhere during normal recognition. Explicit `record label [number]` requests capture one second from the board microphone for USB dataset collection.
+- No audio is sent anywhere during normal recognition. Dataset recording still supports internal `executeCommand("record", "label [number]")` calls. The keyword-only serial parser does not support the laptop collector's existing `record label [number]` request.
 - There is no real trained model installed by default. Generated synthetic artifacts live in the sibling model project and cannot silently execute commands.
 
 ## Modules
@@ -30,9 +30,9 @@ has not been compiled or uploaded; the hardware numbers below are historical.
 | --- | --- |
 | `src/input/audio_capture.cpp` | Sole I2S owner; nonblocking mono PCM16 capture |
 | `src/control/microphone_control.cpp` | Fan-out to recording/inference and existing peak/quiet detection |
-| `src/input/serial_input.cpp` | Collects serial tokens/arguments and dispatches commands |
+| `src/input/serial_input.cpp` | Collects serial keywords and calls the command dispatcher |
 | `src/control/commands.cpp` | Dispatches registered commands and updates each active target |
-| `src/commands/led.cpp` | Registers both manual LED commands: `on` starts blinking and `off` stops it |
+| `src/commands/led.cpp` | Registers both manual LED commands: `on` turns it steadily on and `off` turns it off |
 | `src/control/flow_control.cpp` | Owns initialization order and schedules audio, serial, commands, display, and recording |
 | `src/output/display_control.cpp` | Queues display requests, advances one chunk, replaces old work, and defers retries |
 | `src/output/monitor.cpp` | Initializes the rotated SH1106 and performs one bounded, checked hardware operation |
@@ -100,7 +100,15 @@ these boundaries; see [AGENTS.md](AGENTS.md).
 
 ## Recording command flow
 
-`record label [number]`, `stoprecord` and `recordstatus` all go through `executeCommand()` and self-registering command files. `record_start.cpp` validates the label/index arguments and calls `recording_start()`; the stop/status files call their matching recorder APIs. They use `CommandTarget::Recording`, so recording requests do not replace LED or display commands. The serial module only collects arguments up to Enter; argument pointers are consumed synchronously and the recorder copies the label it retains.
+Serial input splits whitespace-delimited keywords and calls `executeCommand(keyword)` directly. It has no argument collection, recording-command name checks, or recording-time target policy. The original self-registering dispatcher is shared by serial and internal callers. Partial binary-packet protection remains in place.
+
+Recording arguments remain available to internal callers through `executeCommand("record", "label [number]")`. `record_start.cpp` validates them before calling `recording_start()`; the registered `stoprecord` and `recordstatus` commands call the matching recorder APIs. A bare serial `record` prints usage because it has no label. The laptop collector's existing `record label [number]` request cannot start a recording with this keyword-only serial interface; a separate metadata path would be needed. Internal argument pointers are consumed synchronously and the recorder copies the label it retains.
+
+Recording start/error immediately calls `microphonePauseRecognitionForRecording()`.
+The microphone controller delegates to `voice_model_pause_for_recording()`, which
+resets recognition audio and invalidates old predictions once per pause, including
+results from an inference still running. Fresh audio resumes recognition after
+recording is no longer busy. No empty audio call is used as a lifecycle signal.
 
 ## Recording protocol V1
 

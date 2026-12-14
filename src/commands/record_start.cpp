@@ -11,7 +11,7 @@
 namespace {
 constexpr size_t MAX_ARGUMENT_BYTES = 0x60;
 void usage() {
-  Serial.println("Usage: record label [positive_sample_number], then Enter.");
+  Serial.println("Usage: executeCommand(\"record\", \"label [positive_sample_number]\").");
 }
 
 void run(const char *arguments) {
@@ -20,8 +20,8 @@ void run(const char *arguments) {
     usage();
     return;
   }
-  // Parse a local copy; the serial input's argument buffer can be reused as soon
-  // as this callback returns. recording_start copies the label it retains.
+  // Parse a local copy; callers may reuse argument storage after this callback
+  // returns. recording_start copies the label it retains.
   char buffer[MAX_ARGUMENT_BYTES];
   strcpy(buffer, arguments);
   char *save = nullptr;

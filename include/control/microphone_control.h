@@ -24,5 +24,8 @@ float getMicrophonePeak();
 // True once capture is initialized and the startup settling interval has passed.
 bool microphoneControlReadyForRecording();
 
+// Immediately pause recognition on recording start/error, without waiting for PCM.
+void microphonePauseRecognitionForRecording();
+
 // Accepted voice activity restarts the five-second quiet display timeout.
 void microphoneNoteVoiceActivity();

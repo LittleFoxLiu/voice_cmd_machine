@@ -217,6 +217,10 @@ bool microphoneControlReadyForRecording() {
   return microphoneReady && warmupComplete && audio_capture_is_running();
 }
 
+void microphonePauseRecognitionForRecording() {
+  voice_model_pause_for_recording();
+}
+
 void microphoneNoteVoiceActivity() {
   quietOffSubmitted = false;
   quietSince = millis();
