@@ -4,7 +4,8 @@
 .vscode/launch.json
 .vscode/ipch
 .vscode
-AGENTS.md
 
 __pycache__/
 *.pyc
+
+/AGENTS.md
