@@ -1,5 +1,7 @@
 # Integer FFT hot-path experiment
 
+Historical experiment snapshot; current branches are listed in [BRANCHES.md](BRANCHES.md).
+
 Branch `experiment/voice-fixed-fft` extends exact overlap-cache experiment a372953.
 The parent measured approximately 2.014 s for the floating frontend and 14 ms
 for TFLM invocation on the ESP32-C3. These are parent measurements, not measurements

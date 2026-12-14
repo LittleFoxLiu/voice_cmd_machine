@@ -2,6 +2,15 @@
 
 PlatformIO/Arduino firmware for the Adafruit QT Py ESP32-C3 with an INMP441 I2S microphone and SH1106 128x64 OLED. The complete dataset/model/Windows workflow is in [the model project guide](../voice_recog/README.md).
 
+## Retained branches
+
+Continue work on **`feature/voice-integer-fft`**. The other local branches are
+`feature/voice-floating-fft` and `backup/voice-latency-20261213`. Both feature
+versions retain the optimized one-job/cache/100 ms design; the integer version
+rejects results older than **624 ms** (1.2 times the measured 520 ms cold/reset
+maximum). See [branch choices and archives](docs/BRANCHES.md). This cutoff change
+has not been compiled or uploaded; the hardware numbers below are historical.
+
 ## Behavior
 
 - Existing serial commands and individual self-registering command files are preserved.
@@ -112,7 +121,7 @@ The inference arena is dynamically allocated only when a model is present and ac
 Historical verification before the control-layer redesign: all 44 Python tests and all four original native firmware groups passed; the actual 8,016-byte generated int8 model also built successfully for the C3 and the original placeholder source/build was restored. The final generated-model build used 465,523 bytes of application flash; the restored default firmware used 457,259 bytes. Both used 20,548 bytes of static RAM. See [the verification report](../voice_recog/VERIFICATION.md) for commands and limits.
 
 The authorized December 2026 performance experiments now supersede the earlier
-source-only control-layer status. Firmware branch `feature/voice-low-latency`
+source-only control-layer status. Firmware branch `feature/voice-integer-fft`
 selects a fixed-point FFT, overlapping feature cache, 100 ms window stride and
 one worker. All six native workflow groups, cache tests and 53 Python tests pass.
 The corrected synthetic model was uploaded and passed eight exact network
@@ -121,7 +130,7 @@ run achieved 74 ms median processing age / 83 ms p95, with zero reported I2S or
 display errors and three CRC-valid recordings. Complete spoken-command latency,
 visual pixel correctness and trained speech accuracy are separate, unmeasured claims.
 
-Original `main` and `backup/voice-latency-20261213` remain unchanged. See
+The original source is preserved on `backup/voice-latency-20261213`. See
 [the final experiment report](docs/LATENCY_EXPERIMENTS.md) for all six comparisons,
 memory, the Dense quantization compatibility fix, reproduction commands, artifact
 locations, and final normal-firmware restoration status. The default generated

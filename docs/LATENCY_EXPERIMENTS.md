@@ -1,5 +1,10 @@
 # Voice responsiveness experiments
 
+Historical measurement report. Current branch choices and the newly enabled
+624 ms integer stale-result cutoff are documented in [BRANCHES.md](BRANCHES.md).
+Branch names below refer to the pre-consolidation archived snapshots; the
+recorded performance runs used a disabled cutoff unless otherwise stated.
+
 ## Selection and preservation
 
 Selected firmware branch: `feature/voice-low-latency`. Use one recognition worker,
@@ -12,7 +17,8 @@ Firmware `main` and `backup/voice-latency-20261213` preserve the original
 The model project initially had no Git history; its original source snapshot is
 `main` and `backup/voice-latency-20261213` at
 `c638d666f079b902e0d417d9f8fa493df97af888`. Real audio and environments remain outside Git.
-Experimental branches are retained for comparison; no remote push was made.
+Experimental snapshots are retained in the verified Git bundles described in
+BRANCHES.md; no remote push was made.
 
 ## Board measurements
 
@@ -43,7 +49,7 @@ each produced two valid one-second/16,000-sample PCM recordings with sequence an
 whole-clip CRC validation, then resumed inference. Display acknowledgements confirm
 transfers, not visible pixel correctness. The host acknowledgement timing also
 contains USB/host scheduling and should not be treated as OLED transfer time.
-The original age limit rejected all 16 baseline results; the selected branch disables
+The original age limit rejected all 16 baseline results; the measured selected-design snapshot disabled
 that limit and retains epoch invalidation across recording and audio errors.
 
 **Important numerical limitation:** the common historical synthetic model used
@@ -71,7 +77,7 @@ Requesting windows twice as often did not make a two-second frontend finish fast
 Two time-sliced jobs on one core split the same CPU and retained older audio;
 measured result age increased to about four seconds and free heap fell by roughly
 36 KiB. Combining those jobs with shorter requests still performed poorly.
-Those designs are retained on experimental branches, not selected.
+Those designs are archived for comparison and were not selected.
 
 The selected FFT uses bounded fixed-point arithmetic with 64-bit products and
 restores the original magnitude normalization before the same mel/log frontend.

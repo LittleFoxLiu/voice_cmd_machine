@@ -1,5 +1,7 @@
 # Incremental feature-cache experiment
 
+Historical experiment snapshot; current branches are listed in [BRANCHES.md](BRANCHES.md).
+
 Branch: `experiment/voice-incremental`, based on opt-in timing baseline `05d8bb2`.
 Original firmware is preserved on `backup/voice-latency-20261213`.
 
