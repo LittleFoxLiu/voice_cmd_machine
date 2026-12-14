@@ -1,0 +1,153 @@
+#include <Arduino.h>
+#include <Adafruit_GFX.h>
+#include <cassert>
+#include <iostream>
+#include "control/commands.h"
+#include "output/display_control.h"
+#include "commands/display_voice.h"
+#include "input/serial_input.h"
+#include "voice/recording.h"
+#include "output/led.h"
+#include "output/monitor.h"
+
+RecordingMockSerial Serial;
+Adafruit_GFX screen;
+unsigned long now = 0;
+unsigned long millis() { return now; }
+unsigned pinWrites = 0, hardwareCalls = 0, completedFrames = 0;
+unsigned failedChunksRemaining = 0, failedModesRemaining = 0;
+bool ledOn = false, displayOn = false, screenReady = true;
+struct Chunk { size_t offset, count; std::string text; };
+std::vector<Chunk> chunks;
+const LEDHardware hardware = {8, LOW, HIGH};
+const LEDHardware &getLEDHardware() { return hardware; }
+void digitalWrite(uint8_t pin, uint8_t level) {
+  assert(pin == 8); ++pinWrites; ledOn = level == LOW;
+}
+Adafruit_GFX *getDisplayGraphics() { return screenReady ? &screen : nullptr; }
+bool sendDisplayCommands(const uint8_t *data, size_t count) {
+  ++hardwareCalls;
+  if (failedModesRemaining > 0) { --failedModesRemaining; return false; }
+  for (size_t i = 0; i < count; ++i) {
+    if (data[i] == 0xAE) displayOn = false;
+    if (data[i] == 0xAF) displayOn = true;
+  }
+  if (count == 3 && data[0] == 0xA6 && data[1] == 0xA4 && data[2] == 0xAF) ++completedFrames;
+  return true;
+}
+bool writeDisplayBufferChunk(size_t offset, size_t count) {
+  ++hardwareCalls;
+  assert(!displayOn && count > 0 && count <= MONITOR_TRANSFER_BYTES);
+  assert(offset + count <= MONITOR_FRAME_BYTES);
+  chunks.push_back({offset, count, screen.text});
+  if (failedChunksRemaining > 0) { --failedChunksRemaining; return false; }
+  return true;
+}
+bool recording_is_busy() { return false; }
+bool recording_binary_frame_active() { return false; }
+bool recording_start(const char *, uint32_t) { return false; }
+void recording_stop() {}
+void recording_report_status() {}
+void input(const char *value) {
+  while (*value) Serial.input.push_back(static_cast<unsigned char>(*value++));
+  handleSerialInput();
+}
+void stepDisplay() {
+  const unsigned before = hardwareCalls;
+  updateDisplayControl();
+  assert(hardwareCalls - before <= 1);  // One bounded transport operation per pass.
+  ++now;
+}
+void finishDisplay() {
+  unsigned limit = 0;
+  while (displayUpdatePending()) { stepDisplay(); assert(++limit < 512); }
+}
+
+int main() {
+  initializeDisplayControl();
+  screenReady = false;
+  const uint8_t off[] = {0xAE};
+  assert(!requestDisplayFrame() && !requestDisplayMode(off, sizeof(off)));
+  assert(!displayUpdatePending() && hardwareCalls == 0);
+  screenReady = true;
+  assert(!requestDisplayMode(nullptr, 1) && !requestDisplayMode(off, 0));
+  const uint8_t oversized[9] = {};
+  assert(!requestDisplayMode(oversized, sizeof(oversized)));
+
+  initializeSerialInput(); input("on\n"); assert(ledOn && pinWrites == 1);
+  const unsigned beforeLED = pinWrites;
+  showVoiceCommand("light_on");
+  assert(screen.text == "light on" && hardwareCalls == 0 && displayUpdatePending());
+  finishDisplay();
+  assert(displayOn && completedFrames == 1 && pinWrites == beforeLED && ledOn);
+  assert(chunks.size() == MONITOR_FRAME_BYTES / MONITOR_TRANSFER_BYTES);
+  for (size_t i = 0; i < chunks.size(); ++i) {
+    assert(chunks[i].offset == i * MONITOR_TRANSFER_BYTES && chunks[i].text == "light on");
+  }
+  showVoiceCommand("light_off"); finishDisplay();
+  assert(screen.text == "light off" && displayOn && completedFrames == 2 && pinWrites == beforeLED);
+  showVoiceCommand("brightness_mid"); finishDisplay();
+  assert(screen.text == "brightness mid" && completedFrames == 3 && pinWrites == beforeLED);
+  showVoiceCommand(nullptr); showVoiceCommand("");
+  assert(!displayUpdatePending() && completedFrames == 3);
+
+  input("recordstatus\n"); now += 256; updateCommands();
+  assert(!ledOn && pinWrites == beforeLED + 1);  // Recording/display targets preserve blinking.
+  input("off\n"); assert(!ledOn && pinWrites == beforeLED + 2);
+  input("hello\n"); assert(screen.text == "Hello World" && displayUpdatePending()); finishDisplay();
+  input("grid\n"); assert(displayUpdatePending() && screen.pixels[0][0]); finishDisplay();
+  input("image\n"); assert(displayUpdatePending() && screen.bitmap.size() == 32); finishDisplay();
+
+  // Cancel exactly before the old frame would turn the screen back on.
+  showVoiceCommand("light_on"); stepDisplay();  // Hide.
+  for (size_t i = 0; i < MONITOR_FRAME_BYTES / MONITOR_TRANSFER_BYTES; ++i) stepDisplay();
+  assert(displayUpdatePending() && !displayOn);
+  const unsigned beforeCancel = completedFrames;
+  input("dark\n"); stepDisplay();
+  assert(!displayUpdatePending() && !displayOn && completedFrames == beforeCancel);
+  for (unsigned i = 0; i < 100; ++i) stepDisplay();
+  assert(!displayOn && completedFrames == beforeCancel);
+
+  // Full brightness also supersedes a partial frame without sending its tail.
+  input("hello\n"); stepDisplay(); stepDisplay();
+  const size_t beforeFull = chunks.size();
+  input("full\n"); finishDisplay();
+  assert(displayOn && chunks.size() == beforeFull && completedFrames == beforeCancel);
+
+  // Replacing content restarts at offset zero rather than mixing frame tails.
+  input("hello\n"); stepDisplay(); stepDisplay();
+  const size_t replacement = chunks.size();
+  showVoiceCommand("green_light"); finishDisplay();
+  assert(chunks[replacement].offset == 0 && chunks[replacement].text == "green light");
+  for (size_t i = replacement; i < chunks.size(); ++i) assert(chunks[i].text == "green light");
+
+  // The mode array is copied: callers may use temporary stack storage.
+  { uint8_t temporary[] = {0xAE}; assert(requestDisplayMode(temporary, 1)); temporary[0] = 0xAF; }
+  finishDisplay(); assert(!displayOn);
+
+  // A failed chunk retries its exact offset only after a later scheduling pass.
+  input("hello\n"); stepDisplay(); failedChunksRemaining = 1;
+  stepDisplay(); const size_t afterFailure = chunks.size();
+  stepDisplay(); assert(chunks.size() == afterFailure);
+  stepDisplay(); assert(chunks.size() == afterFailure + 1);
+  assert(chunks.back().offset == chunks[afterFailure - 1].offset);
+  finishDisplay(); assert(displayOn);
+
+  // Persistent failures terminate the job, leave the incomplete frame hidden,
+  // and permit a future explicit command to recover.
+  const unsigned beforeError = completedFrames;
+  input("hello\n"); stepDisplay(); failedChunksRemaining = 3; finishDisplay();
+  assert(!displayOn && completedFrames == beforeError && failedChunksRemaining == 0);
+  assert(Serial.logs.back().find("update failed") != std::string::npos);
+  input("hello\n"); finishDisplay(); assert(displayOn && completedFrames == beforeError + 1);
+
+  // Failed final power-on commands also use deferred, bounded retries.
+  input("hello\n"); stepDisplay();
+  for (size_t i = 0; i < MONITOR_FRAME_BYTES / MONITOR_TRANSFER_BYTES; ++i) stepDisplay();
+  failedModesRemaining = 3; finishDisplay(); assert(!displayOn && failedModesRemaining == 0);
+  input("dark\n"); finishDisplay(); assert(!displayOn);
+
+  input("ahh\n"); assert(Serial.logs.back() == "Unknown command.");
+  assert(!displayUpdatePending() && !ledOn && pinWrites == beforeLED + 2);
+  std::cout << "PASS: queued OLED-only voice output, all display commands, bounded chunks, latest-request cancellation, deferred retries/recovery, and independent manual LED behavior.\n";
+}
