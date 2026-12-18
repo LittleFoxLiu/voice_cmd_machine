@@ -53,17 +53,18 @@ std::vector<Packet> packets() {
 }
 int main(int argc,char **argv) {
   initializeSerialInput(); assert(Serial.baud==115200);
-  input("on off hello\n"); assert(commands.size()==3 && commands[0]=="on" && commands[1]=="off" && commands[2]=="hello");
+  input("on\noff\r\nhello\r"); assert(commands.size()==3 && commands[0]=="on" && commands[1]=="off" && commands[2]=="hello");
   // A continuous serial backlog cannot monopolize one scheduling pass.
   const size_t beforeBacklog = commands.size();
   for (unsigned i = 0; i < 64; ++i) Serial.input.push_back(' ');
   Serial.input.push_back('o'); Serial.input.push_back('n'); Serial.input.push_back('\n');
   handleSerialInput(); assert(commands.size() == beforeBacklog && Serial.input.size() == 3);
   handleSerialInput(); assert(commands.size() == beforeBacklog + 1 && Serial.input.empty());
-  // Serial dispatches keywords only; recording metadata remains an internal argument.
+  // No-argument commands still work; recording arguments complete on Enter.
   input("record\n"); assert(!recording_is_busy());
   assert(Serial.logs.back().find("Usage:") != std::string::npos);
-  executeCommand("record", "light_on 7"); assert(recording_is_busy());
+  input("record light_on"); assert(!recording_is_busy());
+  input(" 7\r\n"); assert(recording_is_busy());
   assert(recordingLEDOn && commands.back() == "on" && recognitionPauses == 1);
   const size_t beforeBusyInput = commands.size();
   input("hello\n"); assert(commands.size() == beforeBusyInput + 1 && recordingLEDOn);
@@ -100,10 +101,9 @@ int main(int argc,char **argv) {
   Serial.output.clear(); microphoneReady=false; assert(!recording_start("hello",1)); pump(); assert(packets().front().type==4); microphoneReady=true;
   // Capture failure and cancellation never emit an apparently complete sample.
   Serial.output.clear(); assert(recording_start("hello",1)); assert(recordingLEDOn); recording_capture_error(); assert(!recordingLEDOn); pump(); assert(packets().front().type==4);
-  Serial.output.clear(); executeCommand("record", "hello 9"); assert(recording_is_busy()); input("stoprecord\n"); assert(!recordingLEDOn); pump(); assert(packets().front().type==4);
+  Serial.output.clear(); input("record hello 9\n"); assert(recording_is_busy()); input("stoprecord\n"); assert(!recordingLEDOn); pump(); assert(packets().front().type==4);
   // Refuse trailing junk or invalid numeric indices without starting a sample.
-  executeCommand("record", "hello 0"); executeCommand("record", "hello -1");
-  executeCommand("record", "hello 4294967296"); executeCommand("record", "hello 1 junk");
+  input("record hello 0\nrecord hello -1\nrecord hello 4294967296\nrecord hello 1 junk\n");
   assert(!recording_is_busy());
   // Missing audio and a disconnected receiver release the recording allocation.
   Serial.output.clear(); assert(recording_start("hello",1)); now+=3000; recording_poll(); assert(!recordingLEDOn);pump(); assert(packets().front().type==4);
@@ -118,18 +118,27 @@ int main(int argc,char **argv) {
   executeCommand("recordstatus"); assert(Serial.logs.back().find("ready")!=std::string::npos);
   executeCommand("record"); assert(!recording_is_busy());
   executeCommand("record", "hello 1 extra"); assert(!recording_is_busy());
-  // Serial never consumes arguments, even for an argument-taking callback.
-  input("argtest "); assert(argumentCalls.size() == 1 && argumentCalls.back().empty());
-  input("hello\r\n"); assert(commands.back() == "hello" && argumentCalls.size() == 1);
-  executeCommand("argtest", "first second");
-  assert(argumentCalls.size() == 2 && argumentCalls.back() == "first second");
-  // Partial and oversized keywords recover at the next whitespace delimiter.
+  // Argument-taking commands share the same parser, with no command-name checks.
+  input("argtest first second"); assert(argumentCalls.empty());
+  input("\r\n"); assert(argumentCalls.size() == 1 && argumentCalls.back() == "first second");
+  input(" \targtest \t third  fourth \t\r\n");
+  assert(argumentCalls.size() == 2 && argumentCalls.back() == "third  fourth");
+  const size_t beforeArgumentCommands = commands.size();
+  input("argtest on off\n");
+  assert(argumentCalls.size() == 3 && argumentCalls.back() == "on off");
+  assert(commands.size() == beforeArgumentCommands);
+  executeCommand("argtest", "internal arguments");
+  assert(argumentCalls.size() == 4 && argumentCalls.back() == "internal arguments");
+  // Partial lines wait for Enter; blank lines do not dispatch anything.
   const size_t beforePartial = commands.size();
-  input("hel"); assert(commands.size() == beforePartial);
-  input("lo "); assert(commands.size() == beforePartial + 1 && commands.back() == "hello");
-  input(std::string(0x20, 'x').c_str()); input(" ");
-  assert(Serial.logs.back().find("word too long") != std::string::npos);
-  input("hello\n"); assert(commands.back() == "hello");
+  input("hel"); input("lo "); assert(commands.size() == beforePartial);
+  input("\n"); assert(commands.size() == beforePartial + 1 && commands.back() == "hello");
+  input(" \t\r\n"); assert(commands.size() == beforePartial + 1);
+  // Reject the whole oversized line and recover on the following line.
+  input(std::string(0x80, 'x').c_str()); input(" on\n");
+  assert(Serial.logs.back().find("line too long") != std::string::npos);
+  assert(commands.size() == beforePartial + 1);
+  input("hello\n"); assert(commands.size() == beforePartial + 2 && commands.back() == "hello");
   // CRC implementation agrees with the standard IEEE test vector.
   assert(RecordingProtocol::crc32(reinterpret_cast<const uint8_t*>("123456789"),9)==0xcbf43926u);
   std::cout<<"PASS: recorder metadata, exact signed PCM, CRC/sequence, 7-byte writes, parser gating, safe labels, cancellation, failures/timeouts, real command-handler start/stop/status dispatch and existing serial commands.\n";

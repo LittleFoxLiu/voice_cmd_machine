@@ -97,20 +97,20 @@ main.loop -> control/flow_control.updateFlowControl
   -> recorder progress
   -> short task yield
 
-serial keyword -> executeCommand(keyword) -> registered command -> output/voice backend
+serial line -> executeCommand(keyword, arguments) -> registered command -> output/voice backend
 I2S capture -> microphone controller -> recording + recognition + quiet tracking
 accepted recognition -> executeCommand("voice", label) -> registered voice command -> queued display frame
 quiet timeout -> dark command -> queued display-off mode
 ```
 
-- Serial input parses whitespace-delimited keywords and calls `executeCommand(keyword)`.
-  Serial input has no arguments, command-name comparisons, or recording-specific
-  parser state. Keep the original shared command dispatcher; do not introduce
-  a serial-only dispatcher or recording-target admission policy.
-  Internal callers may still pass arguments for voice labels and recording
-  metadata. A bare serial `record` cannot supply a dataset label; do not silently
-  invent one or restore serial argument parsing. Read-only recorder queries for
-  partial-packet transport protection are allowed.
+- Serial input collects one CR/LF-terminated line and calls
+  `executeCommand(keyword, arguments)`: first word selects the command, remaining
+  text is its argument string, or `nullptr` when absent. Keep parsing generic;
+  command-specific argument validation belongs in the registered command file.
+  Do not add command-name comparisons, recording-specific parser state, registry
+  metadata lookups, or a separate serial dispatcher. Send independent commands on
+  separate lines. Preserve bounded reads, whole-line overflow rejection, and
+  read-only recorder queries for partial-packet transport protection.
 - Each command file self-registers a namespace-scope `const CommandHandler`.
   Constructors must not touch hardware. Do not require an extra command header
   or manual central list solely for registration.

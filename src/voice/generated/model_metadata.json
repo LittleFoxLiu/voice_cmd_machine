@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "model_sha256": "73bbf12a2fc3b5a4b0eeef67b67f62f92db414aaf0a293dfbc6501b6ef60af6a",
+  "model_bytes": 7696,
+  "feature_sha256": "87321e231ae9c18ce9cf8f065248899466aafbf813827e196065104aac91b128",
+  "feature": {
+    "sample_rate": 16000,
+    "sample_count": 16000,
+    "frame_length": 480,
+    "fft_size": 512,
+    "frame_step": 320,
+    "mel_bins": 20,
+    "lower_hz": 80.0,
+    "upper_hz": 7600.0,
+    "log_floor": 1e-06
+  },
+  "labels": [
+    "light_on",
+    "light_off",
+    "red_light",
+    "green_light",
+    "blue_light",
+    "evening_light",
+    "music_mode",
+    "brightness_high",
+    "brightness_low",
+    "brightness_mid",
+    "white_light",
+    "unknown",
+    "silence",
+    "noise"
+  ],
+  "commands": {
+    "light_on": "voice",
+    "light_off": "voice",
+    "red_light": "voice",
+    "green_light": "voice",
+    "blue_light": "voice",
+    "evening_light": "voice",
+    "music_mode": "voice",
+    "brightness_high": "voice",
+    "brightness_low": "voice",
+    "brightness_mid": "voice",
+    "white_light": "voice"
+  },
+  "spoken_phrases": {
+    "light_on": "light on",
+    "light_off": "light off",
+    "red_light": "red light",
+    "green_light": "green light",
+    "blue_light": "blue light",
+    "evening_light": "evening light",
+    "music_mode": "music mode",
+    "brightness_high": "brightness high",
+    "brightness_low": "brightness low",
+    "brightness_mid": "brightness mid",
+    "white_light": "white light"
+  },
+  "reject_labels": [
+    "unknown",
+    "silence",
+    "noise"
+  ],
+  "is_production": true,
+  "provenance": {
+    "synthetic": false,
+    "manifest": "C:\\Users\\Gary Liu\\Desktop\\voice_recog\\artifacts\\training_runs\\20261218_135003_8e1da8\\dataset_manifest.json",
+    "warning": "Trained from dataset; validate held-out speakers and real hardware before enabling actions"
+  },
+  "confidence_threshold": 0.8,
+  "tensor_arena_bytes_budget": 98304,
+  "tensor_arena_status": "Budget estimate only. Firmware AllocateTensors and measured arena use are authoritative.",
+  "runtime_ram_estimate": {
+    "estimate_only": true,
+    "pcm_ring_bytes": 32000,
+    "pcm_snapshot_bytes": 32000,
+    "pcm_windows_total_bytes": 64000,
+    "frontend_bytes": 10636,
+    "feature_float_bytes": 3920,
+    "worker_stack_bytes": 8192,
+    "tensor_arena_bytes": 98304,
+    "listed_inference_bytes": 185052,
+    "optional_recording_buffer_bytes": 32000,
+    "recording_note": "Recording pauses inference; buffer allocation/release behavior must be checked on the board.",
+    "excludes": "Arduino/RTOS and I2S/DMA allocations, TFLM interpreter/operator overhead, heap fragmentation, other existing firmware allocations; actual free heap and arena allocation must be measured on the ESP32"
+  },
+  "input": {
+    "shape": [
+      1,
+      49,
+      20,
+      1
+    ],
+    "dtype": "int8",
+    "scale": 0.05321146547794342,
+    "zero_point": 44
+  },
+  "output": {
+    "shape": [
+      1,
+      14
+    ],
+    "dtype": "int8",
+    "scale": 0.00390625,
+    "zero_point": -128
+  },
+  "operators": [
+    "AVERAGE_POOL_2D",
+    "CONV_2D",
+    "DEPTHWISE_CONV_2D",
+    "FULLY_CONNECTED",
+    "SOFTMAX"
+  ]
+}

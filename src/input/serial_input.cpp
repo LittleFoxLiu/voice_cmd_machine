@@ -8,25 +8,37 @@
 
 namespace {
 constexpr size_t MAX_BYTES_PER_POLL = 0x40;
-char serialWord[0x20];
-size_t wordLength = 0;
-bool wordTooLong = false;
+char serialLine[0x80];
+size_t lineLength = 0;
+bool lineTooLong = false;
 
-void finishWord() {
-  if (wordTooLong) {
-    Serial.println("Input word too long. Ignored.");
-  } else if (wordLength > 0) {
-    serialWord[wordLength] = '\0';
-    executeCommand(serialWord);
+void finishLine() {
+  if (lineTooLong) {
+    Serial.println("Input line too long. Ignored.");
+  } else {
+    serialLine[lineLength] = '\0';
+    char *command = serialLine;
+    while (isspace(static_cast<unsigned char>(*command))) ++command;
+
+    // The first word selects the handler; its callback parses the remaining text.
+    char *arguments = command;
+    while (*arguments != '\0' && !isspace(static_cast<unsigned char>(*arguments))) ++arguments;
+    if (*arguments != '\0') *arguments++ = '\0';
+    while (isspace(static_cast<unsigned char>(*arguments))) ++arguments;
+
+    char *end = serialLine + lineLength;
+    while (end > arguments && isspace(static_cast<unsigned char>(end[-1]))) --end;
+    *end = '\0';
+    if (*command != '\0') executeCommand(command, *arguments != '\0' ? arguments : nullptr);
   }
-  wordLength = 0;
-  wordTooLong = false;
+  lineLength = 0;
+  lineTooLong = false;
 }
 }
 
 void initializeSerialInput() {
-  wordLength = 0;
-  wordTooLong = false;
+  lineLength = 0;
+  lineTooLong = false;
   Serial.begin(115200);
 }
 
@@ -39,11 +51,11 @@ void handleSerialInput() {
     const int incomingByte = Serial.read();
     if (incomingByte < 0) break;
     const char incoming = static_cast<char>(incomingByte);
-    if (isspace(static_cast<unsigned char>(incomingByte))) {
-      finishWord();
-    } else if (!wordTooLong) {
-      if (wordLength < sizeof(serialWord) - 1) serialWord[wordLength++] = incoming;
-      else wordTooLong = true;
+    if (incoming == '\r' || incoming == '\n') {
+      finishLine();
+    } else if (!lineTooLong) {
+      if (lineLength < sizeof(serialLine) - 1) serialLine[lineLength++] = incoming;
+      else lineTooLong = true;
     }
   }
 }
