@@ -13,10 +13,12 @@ ROOT = Path(__file__).resolve().parents[1]
 def run(args):
     model_root = Path(args.model_project).resolve()
     sys.path.insert(0, str(model_root))
-    from voice_recog.config import load_config
+    from voice_recog.config import load_config, feature_shape
     from voice_recog.features import log_mel
     config = load_config(model_root / "configs/commands.json")
-    metadata = json.loads((model_root / "artifacts/smoke/model_metadata.json").read_text())
+    metadata = json.loads((ROOT / "src/voice/generated/model_metadata.json").read_text())
+    if metadata["feature"] != config["feature"]:
+        raise ValueError("Installed model and selected training feature configuration differ")
     quant = metadata["input"]
     directory = ROOT / args.output
     directory.mkdir(parents=True, exist_ok=True)
@@ -100,7 +102,7 @@ def run(args):
               "max_feature_error_vs_float": max(item["max_feature_error_vs_float"] for item in records),
               "quantization": quant,
               "quantized_changed": sum(item["quantized_changed"] for item in records),
-              "quantized_elements": len(records)*980,
+              "quantized_elements": len(records)*int(np.prod(feature_shape(config))),
               "quantized_max_delta": max(item["quantized_max_delta"] for item in records),
               "host_only_float": float_bench, "host_only_fixed": fixed_bench,
               "checked_arithmetic": "GCC -ftrapv plus per-stage int32 range assertions; all vectors completed",

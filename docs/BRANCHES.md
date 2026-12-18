@@ -1,5 +1,12 @@
 # Retained branches
 
+Current detail64 update: the checkout stays on `feature/voice-integer-fft`, but
+its working configuration uses the adopted model's float32 frontend with 64 Mel
+bands. The former 624 ms integer timing cap is disabled. The branch descriptions
+and timing evidence below record the pre-detail64 variants; no new timing or
+hardware validation was performed for this update. The previous model/settings
+remain in Git history.
+
 There are four local branches in each repository. `main` contains the selected
 integer FFT version. Continue development with `feature/voice-integer-fft`
 checked out; `main` and that feature branch point to the same version at this

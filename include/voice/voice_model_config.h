@@ -14,10 +14,10 @@
 #ifndef VOICE_INFERENCE_STEP_SAMPLES
 #define VOICE_INFERENCE_STEP_SAMPLES 0x0640
 #endif
-// 1.2 x the largest tested optimized result age: 520 ms, including cold/reset
-// windows. Age is measured from the audio-window end, not utterance start.
+// detail64 now matches float32 training. The old 624 ms cap was measured
+// for the previous integer frontend/model; keep it disabled until recalibrated.
 #ifndef VOICE_RESULT_MAX_AGE_MS
-#define VOICE_RESULT_MAX_AGE_MS 0x0270  // 624 ms.
+#define VOICE_RESULT_MAX_AGE_MS 0x00
 #endif
 namespace VoiceModelConfig {
 constexpr size_t MAX_TENSOR_ARENA_BYTES = 0x25800;  // 150 KiB hard limit.

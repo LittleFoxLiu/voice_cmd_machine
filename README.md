@@ -4,13 +4,37 @@ PlatformIO/Arduino firmware for the Adafruit QT Py ESP32-C3 with an INMP441 I2S 
 
 ## Retained branches
 
-Continue work on **`feature/voice-integer-fft`**. `main` contains the same selected
-integer FFT version at this handoff. The other local branches are
-`feature/voice-floating-fft` and `backup/voice-latency-20261213`. Both feature
-versions retain the optimized one-job/cache/100 ms design; the integer version
-rejects results older than **624 ms** (1.2 times the measured 520 ms cold/reset
-maximum). See [branch choices and archives](docs/BRANCHES.md). This cutoff change
-has not been compiled or uploaded; the hardware numbers below are historical.
+The checkout remains **`feature/voice-integer-fft`**. Its current detail64 update
+uses **float32 FFT** (`VOICE_FIXED_FFT=0`) to match the adopted training frontend;
+the branch name does not describe this new model configuration. The original
+integer settings remain in Git history. No branches were switched for this update.
+See [branch history](docs/BRANCHES.md) for the older variants.
+
+## Adopted detail64 model
+
+The model and metadata are installed from
+`../voice_recog/artifacts/training_runs/adopted_detail64_20261218/export` using the
+existing installer and that export's `commands_config.json`.
+
+- Model: 125,720 bytes, fully int8, 14 labels and unchanged OLED-only mappings.
+- Input: `[1, 49, 64, 1]`, 3,136 int8 values. Feature extraction and cached rows
+  each use 12,544 bytes of float storage; both sizes derive from `FEATURE_COUNT`.
+- Audio/window: unchanged 16 kHz mono PCM16, one second, periodic Hann480,
+  hop320, FFT512, Mel80-7600 Hz, natural log with a 1e-6 floor.
+- Frontend: the existing float32 radix-2 path matches the adopted trainer's
+  coefficient precision and ordered sparse Mel sums. Integer FFT parity for
+  this model has not been checked, so integer FFT is not selected by default.
+- The old 624 ms result-age cutoff was measured for the earlier integer model.
+  It is disabled pending new timing measurements. This does not establish a new
+  latency bound or resolve any unmeasured performance issue.
+- Tensor-arena budget remains the export's 98,304 bytes; the existing firmware
+  ceiling is 150 KiB. Actual tensor allocation and free RAM are unverified.
+
+Per the latest scope, this update includes no smoke test, firmware/native build,
+upload, or live hardware checks. Model checksum, installed metadata, and source
+contract consistency were checked. `voicestatus` now reports Mel bands, feature
+count, and FFT selection alongside its existing allocation/timing diagnostics.
+The performance reports below describe older models and remain historical.
 
 ## Behavior
 
@@ -22,7 +46,7 @@ has not been compiled or uploaded; the hardware numbers below are historical.
 - Dataset capture uses the same LED command handler: `on` during capture, then `off` when the 16,000 samples are complete or capture fails/is cancelled. Manual `on` stays steadily lit. The recorder leaves the LED off after capture; USB transfer happens afterward.
 - Accepted recognition uses `executeCommand(prediction.command, prediction.label)`. The registered `voice` callback receives the label, resets quiet tracking, and queues OLED text through the existing argument-taking handler API.
 - No audio is sent anywhere during normal recognition. Explicit serial `record label [number]` requests capture one second from the board microphone for USB dataset collection.
-- There is no real trained model installed by default. Generated synthetic artifacts live in the sibling model project and cannot silently execute commands.
+- The adopted real-data detail64 model is installed in the firmware source. Its 92.9% desktop test result does not establish ESP32 accuracy or timing.
 
 ## Modules
 
@@ -41,7 +65,7 @@ has not been compiled or uploaded; the hardware numbers below are historical.
 | `include/input/recording_protocol.h` | Explicit LE header encoding and CRC32 |
 | `src/voice/voice_features.cpp` | Portable log-mel frontend matching Python |
 | `src/voice/voice_model.cpp` | TFLM initialization, audio snapshots, inference worker and validation |
-| `src/voice/generated/voice_model_data.cpp` | Generated model and label metadata (placeholder until training) |
+| `src/voice/generated/voice_model_data.cpp` | Adopted detail64 model bytes and matching metadata |
 | `src/commands/display_voice.cpp` | Readable recognized-phrase display, Display target only |
 | `scripts/test_recording.ps1` | Seven native test groups; compilation runs only when requested |
 
@@ -188,7 +212,7 @@ PCM snapshots and `voice/voice_feature_cache.*` for worker-owned feature reuse.
 Microphone capture still only copies PCM; no FFT is performed on the main loop.
 The ring retains one additional 320-sample hop (640 bytes), so aligning a snapshot
 backward by up to 319 samples never reads overwritten audio. Window boundaries
-align to the existing 20 ms feature grid and the model's one-second/49x20 input
+align to the existing 20 ms feature grid and the model's one-second/49x64 input
 contract is unchanged.
 
 A cached window advanced by 200 ms computes 10 new rows and reuses 39, while a

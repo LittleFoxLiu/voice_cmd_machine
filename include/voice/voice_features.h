@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #ifndef VOICE_FIXED_FFT
-#define VOICE_FIXED_FFT 1
+#define VOICE_FIXED_FFT 0  // Adopted detail64 uses the float32 training frontend.
 #endif
 #ifndef VOICE_FIXED_FFT_CHECKS
 #define VOICE_FIXED_FFT_CHECKS 0
@@ -17,9 +17,10 @@ constexpr size_t SAMPLE_COUNT = 0x3E80;
 constexpr size_t FRAME_LENGTH = 0x01E0;
 constexpr size_t FFT_SIZE = 0x0200;
 constexpr size_t FRAME_STEP = 0x0140;
-constexpr size_t MEL_BINS = 0x14;
+constexpr size_t MEL_BINS = 0x40;  // detail64: 64 Mel bands.
 constexpr size_t FRAME_COUNT = 1 + (SAMPLE_COUNT - FRAME_LENGTH) / FRAME_STEP;
-constexpr size_t FEATURE_COUNT = FRAME_COUNT * MEL_BINS;
+constexpr size_t FEATURE_COUNT = FRAME_COUNT * MEL_BINS;  // 49 x 64 = 3136.
+static_assert(MEL_BINS <= 0x80, "Sparse Mel indices must fit signed int8 storage.");
 constexpr float LOWER_HZ = 80.0f;
 constexpr float UPPER_HZ = 7600.0f;
 constexpr float LOG_FLOOR = 0.000001f;

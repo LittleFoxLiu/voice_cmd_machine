@@ -14,6 +14,20 @@ in their own classified directories and files.
 - This includes firmware source, generated code, scripts, configuration, and tests. Previously paused changes remain paused until explicitly requested.
 - Explicitly requested documentation and saved-instruction updates are allowed; keep them separate from code changes.
 
+## Current detail64 model contract
+
+- The checkout remains `feature/voice-integer-fft`, but the adopted detail64 model
+  requires the current default `VOICE_FIXED_FFT=0` float32 radix-2 frontend.
+  Do not restore integer FFT without numerical parity checks against its trainer.
+- Use 64 Mel bands and `[1,49,64,1]` int8 input; buffer/cache sizes and shape checks
+  derive from `MEL_BINS`/`FEATURE_COUNT`. Keep the other audio/frontend settings.
+- Installed model/metadata come from the adopted_detail64_20261218 export. Do not
+  mix these bytes with old metadata or regenerate them from another recipe.
+- The old 624 ms integer-model cap is disabled pending new measurements; do not
+  claim allocation, performance, overflow, or live recognition has been verified.
+- The user narrowed this update to firmware changes/install only: no smoke test,
+  build, or upload was performed. Future validation still requires authorization.
+
 ## Architecture and file placement
 
 - `src/main.cpp` contains only Arduino `setup()`/`loop()` delegation to the flow

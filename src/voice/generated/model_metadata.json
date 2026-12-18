@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
-  "model_sha256": "b9aec14e958c065c6fc45554f310fc3ad0b3d7e942e221d3ab44a0e76a6c1005",
-  "model_bytes": 7696,
-  "feature_sha256": "87321e231ae9c18ce9cf8f065248899466aafbf813827e196065104aac91b128",
+  "model_sha256": "54694083e18f22a4511786db7c4f29272fb11d3b4daf0b78040d33d4d7bbc247",
+  "model_bytes": 125720,
+  "feature_sha256": "fafd531da6ec8a85001c4b50c5dfc7576e1a16d160a4cd38b233e33d79c61d66",
   "feature": {
     "sample_rate": 16000,
     "sample_count": 16000,
     "frame_length": 480,
     "fft_size": 512,
     "frame_step": 320,
-    "mel_bins": 20,
+    "mel_bins": 64,
     "lower_hz": 80.0,
     "upper_hz": 7600.0,
     "log_floor": 1e-06
@@ -64,7 +64,10 @@
   "is_production": true,
   "provenance": {
     "synthetic": false,
-    "manifest": "C:\\Users\\Gary Liu\\Desktop\\voice_recog\\artifacts\\training_runs\\20261218_144409_b69207\\dataset_manifest.json",
+    "manifest": "C:\\Users\\Gary Liu\\Desktop\\voice_recog\\artifacts\\training_runs\\20261218_153321_4decb3\\dataset_manifest.json",
+    "training_recipe": "detail64",
+    "best_epoch": 96,
+    "epochs_run": 141,
     "warning": "Trained from dataset; validate held-out speakers and real hardware before enabling actions"
   },
   "confidence_threshold": 0.8,
@@ -76,10 +79,10 @@
     "pcm_snapshot_bytes": 32000,
     "pcm_windows_total_bytes": 64000,
     "frontend_bytes": 10636,
-    "feature_float_bytes": 3920,
+    "feature_float_bytes": 12544,
     "worker_stack_bytes": 8192,
     "tensor_arena_bytes": 98304,
-    "listed_inference_bytes": 185052,
+    "listed_inference_bytes": 193676,
     "optional_recording_buffer_bytes": 32000,
     "recording_note": "Recording pauses inference; buffer allocation/release behavior must be checked on the board.",
     "excludes": "Arduino/RTOS and I2S/DMA allocations, TFLM interpreter/operator overhead, heap fragmentation, other existing firmware allocations; actual free heap and arena allocation must be measured on the ESP32"
@@ -88,12 +91,12 @@
     "shape": [
       1,
       49,
-      20,
+      64,
       1
     ],
     "dtype": "int8",
-    "scale": 0.05321146547794342,
-    "zero_point": 44
+    "scale": 0.06853263825178146,
+    "zero_point": 68
   },
   "output": {
     "shape": [
@@ -105,10 +108,12 @@
     "zero_point": -128
   },
   "operators": [
-    "AVERAGE_POOL_2D",
     "CONV_2D",
     "DEPTHWISE_CONV_2D",
     "FULLY_CONNECTED",
+    "RESHAPE",
     "SOFTMAX"
-  ]
+  ],
+  "frontend_implementation": "firmware_float32_radix2_v1",
+  "firmware_feature_match_required": true
 }
