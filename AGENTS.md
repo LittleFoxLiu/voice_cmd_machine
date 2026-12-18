@@ -116,7 +116,7 @@ quiet timeout -> dark command -> queued display-off mode
   or manual central list solely for registration.
 - Command-specific argument validation belongs in the command file. Arguments
   are consumed synchronously; copy anything retained after the callback returns.
-- LED, Display, and Recording command targets are independent. A command must
+- LED, Display, Recording, and VoiceTest command targets are independent. A command must
   not replace an active command for a different target.
 - Commands draw into the shared graphics buffer and queue a frame or short mode
   sequence. Queue acceptance is not confirmation that a frame reached hardware.
@@ -142,6 +142,18 @@ quiet timeout -> dark command -> queued display-off mode
   Do not include command-specific headers or call command implementation helpers
   from recognition code. The registered voice callback owns label formatting,
   quiet-timer activity notification, and queuing the display frame.
+- Keep the `test` command's registration, wait/capture/LED state, timeouts,
+  and result dispatch together in `commands/voice_test.cpp`, as requested. Reuse
+  its `CommandHandler` update callback through the normal `updateCommands()` loop;
+  do not recreate a separate test controller CPP or a test-specific flow tick.
+  Its independent `VoiceTest` target prevents recording/status commands from
+  replacing the update callback. `include/commands/voice_test.h` only declares
+  shared-PCM, busy-state, and capture-error hooks for other modules.
+  Wait 1 s, capture exactly 16000 shared samples with the LED on, then display the
+  raw best label via `executeCommand("voice", label)`. This explicit diagnostic
+  may show low-confidence and reject labels; normal live filters remain in force.
+  Reuse existing model buffers/worker, pause live/quiet handling during the test,
+  prevent competing serial recordings, and clean up on errors/timeouts.
 - The old "Ahh!!" loudness command is permanently removed. Do not restore it as
   a fallback or diagnostic command. Loudness only supports quiet timing; five
   continuous seconds of quiet request display off. Accepted voice activity
@@ -181,7 +193,7 @@ quiet timeout -> dark command -> queued display-off mode
    preference by automatically compiling host tests instead.
 4. Update meaningful regression sources for behavioral changes. When validation
    is requested, `scripts/test_recording.ps1 -Compiler <path-to-g++>` compiles and
-   runs six native groups, including display transport and flow scheduling.
+   runs seven native groups, including display transport, flow scheduling, and the voice test command.
 5. For model/features or protocol changes, keep the sibling `voice_recog` project
    synchronized and use the relevant tests there when validation is requested.
 6. Report actual checks, and distinguish source review, compilation, test runs,

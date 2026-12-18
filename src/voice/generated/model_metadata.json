@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "model_sha256": "73bbf12a2fc3b5a4b0eeef67b67f62f92db414aaf0a293dfbc6501b6ef60af6a",
+  "model_sha256": "b9aec14e958c065c6fc45554f310fc3ad0b3d7e942e221d3ab44a0e76a6c1005",
   "model_bytes": 7696,
   "feature_sha256": "87321e231ae9c18ce9cf8f065248899466aafbf813827e196065104aac91b128",
   "feature": {
@@ -64,7 +64,7 @@
   "is_production": true,
   "provenance": {
     "synthetic": false,
-    "manifest": "C:\\Users\\Gary Liu\\Desktop\\voice_recog\\artifacts\\training_runs\\20261218_135003_8e1da8\\dataset_manifest.json",
+    "manifest": "C:\\Users\\Gary Liu\\Desktop\\voice_recog\\artifacts\\training_runs\\20261218_144409_b69207\\dataset_manifest.json",
     "warning": "Trained from dataset; validate held-out speakers and real hardware before enabling actions"
   },
   "confidence_threshold": 0.8,

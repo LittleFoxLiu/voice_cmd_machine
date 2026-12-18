@@ -27,5 +27,13 @@ bool voice_model_predict(VoicePrediction *prediction);
 // True when a production voice model has initialized successfully.
 bool voice_model_is_enabled();
 
+// One-shot diagnostic reuses the normal worker and existing PCM buffers.
+// begin pauses live acceptance; feed exactly one second through process_audio.
+// poll returns the raw best prediction; end restores a fresh live audio window.
+enum class VoiceModelTestStatus { Pending, Ready, Failed };
+bool voice_model_begin_test();
+VoiceModelTestStatus voice_model_poll_test(VoicePrediction *prediction);
+void voice_model_end_test();
+
 // Report runtime allocation, scheduling, and model status for board diagnostics.
 void voice_model_report_status();

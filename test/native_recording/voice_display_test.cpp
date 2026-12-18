@@ -3,6 +3,7 @@
 #include <cassert>
 #include <iostream>
 #include "control/commands.h"
+#include "commands/voice_test.h"
 #include "output/display_control.h"
 #include "control/microphone_control.h"
 #include "input/serial_input.h"
@@ -46,6 +47,7 @@ bool writeDisplayBufferChunk(size_t offset, size_t count) {
   return true;
 }
 bool recording_is_busy() { return false; }
+bool voiceTestIsBusy() { return false; }
 bool recording_binary_frame_active() { return false; }
 bool recording_start(const char *, uint32_t) { return false; }
 void recording_stop() {}

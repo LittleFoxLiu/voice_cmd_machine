@@ -4,6 +4,7 @@
 #include <limits.h>
 
 #include "control/commands.h"
+#include "commands/voice_test.h"
 #include "input/audio_capture.h"
 #include "voice/recording.h"
 #include "voice/voice_model.h"
@@ -156,6 +157,7 @@ void handleMicrophoneControl() {
       const unsigned long now = millis();
       resetWindow();
       quietResetPending = true;
+      voiceTestCaptureError();
       voice_model_reset_audio();
       recording_capture_error();
       if (!recording_is_busy() && (!errorReported || now - lastErrorReport >= REPORT_INTERVAL_MS)) {
@@ -185,6 +187,11 @@ void handleMicrophoneControl() {
 
     // Dataset recording and local inference receive exactly the same signed,
     // mono 16-bit waveform. Neither opens its own I2S reader.
+    if (voiceTestIsBusy()) {
+      processVoiceTestAudio(samples, count);
+      resetWindow();
+      continue;
+    }
     const bool collecting = recording_is_busy();
     recording_process_audio(samples, count);
     voice_model_process_audio(samples, count);

@@ -9,12 +9,14 @@
 #include "input/recording_protocol.h"
 #include "input/serial_input.h"
 #include "control/commands.h"
+#include "commands/voice_test.h"
 #include "control/microphone_control.h"
 #include "control/command_handler.h"
 RecordingMockSerial Serial;
 unsigned long now = 1000;
 unsigned long millis() { return now; }
 bool microphoneReady = true;
+bool voiceTestIsBusy() { return false; }
 bool microphoneControlReadyForRecording() { return microphoneReady; }
 std::vector<std::string> commands;
 bool recordingLEDOn = false;

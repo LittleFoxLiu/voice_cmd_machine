@@ -40,6 +40,7 @@ bool attempted = false;
 VoiceModelValidation::GoldenResult goldenStatus;
 VoiceModelValidation::GoldenResult frontendStatus;
 bool paused = false;
+bool testActive = false, testQueued = false;
 uint8_t *arena = nullptr;
 int16_t *ring = nullptr;
 int16_t *snapshot = nullptr;
@@ -104,6 +105,31 @@ void resetCapture() {
   ++captureEpoch;
   resultReady = false;
   portEXIT_CRITICAL(&resultLock);
+}
+
+bool queueWindowInference(const Features::WindowPosition &position) {
+  bool schedule = false;
+  portENTER_CRITICAL(&resultLock);
+  // Preserve the result mailbox until the main loop has consumed it.
+  if (!jobBusy && !resultReady) {
+    jobBusy = true; jobEpoch = captureEpoch;
+    jobAt = millis() - static_cast<unsigned long>(position.lag * 0x03E8 / Features::SAMPLE_RATE);
+    jobSamples = audioSamples - static_cast<uint32_t>(position.lag);
+    jobWindowStart = position.start;
+    schedule = true;
+  }
+  portEXIT_CRITICAL(&resultLock);
+  if (!schedule) return false;
+  // Only this loop writes ring; the worker reads a stable separate snapshot.
+  if (!audioWindow.copyLatest(snapshot, Features::SAMPLE_COUNT)) {
+    portENTER_CRITICAL(&resultLock);
+    jobBusy = false;
+    portEXIT_CRITICAL(&resultLock);
+    return false;
+  }
+  scheduledEnd = position.end;
+  xTaskNotifyGive(worker);
+  return true;
 }
 
 // This task never dispatches commands or writes application serial messages.
@@ -256,34 +282,15 @@ void voice_model_process_audio(const int16_t *samples, size_t count) {
   if (!samples || count == 0) return;
   audioSamples += static_cast<uint32_t>(count);
   if (!audioWindow.append(samples, count)) return;
+  if (testActive) return;  // The controller supplies exactly one test clip.
   Features::WindowPosition position;
   if (!audioWindow.position(&position) ||
       (scheduledEnd != 0 && position.end - scheduledEnd < Config::INFERENCE_STEP_SAMPLES)) return;
-  bool schedule = false;
-  portENTER_CRITICAL(&resultLock);
-  // Preserve the result mailbox until the main loop has consumed it.
-  if (!jobBusy && !resultReady) {
-    jobBusy = true; jobEpoch = captureEpoch;
-    jobAt = millis() - static_cast<unsigned long>(position.lag * 0x03E8 / Features::SAMPLE_RATE);
-    jobSamples = audioSamples - static_cast<uint32_t>(position.lag);
-    jobWindowStart = position.start;
-    schedule = true;
-  }
-  portEXIT_CRITICAL(&resultLock);
-  if (!schedule) return;
-  // Only this loop writes ring; the worker reads a stable separate snapshot.
-  if (!audioWindow.copyLatest(snapshot, Features::SAMPLE_COUNT)) {
-    portENTER_CRITICAL(&resultLock);
-    jobBusy = false;
-    portEXIT_CRITICAL(&resultLock);
-    return;
-  }
-  scheduledEnd = position.end;
-  xTaskNotifyGive(worker);
+  queueWindowInference(position);
 }
 
 void voice_model_poll() {
-  if (!initialized) return;
+  if (!initialized || testActive) return;
   if (recording_is_busy()) { voice_model_pause_for_recording(); return; }
   VoicePrediction prediction = {};
   bool ready = false, ok = false;
@@ -368,6 +375,54 @@ void voice_model_pause_for_recording() {
 
 void voice_model_reset_audio() {
   if (!initialized) return;
+  resetCapture();
+  paused = recording_is_busy();
+}
+
+bool voice_model_begin_test() {
+  if (!initialized || testActive || recording_is_busy()) return false;
+  // A previous job may finish, but its epoch cannot match the diagnostic clip.
+  resetCapture();
+  paused = false;
+  testActive = true;
+  testQueued = false;
+  return true;
+}
+
+VoiceModelTestStatus voice_model_poll_test(VoicePrediction *prediction) {
+  if (!initialized || !testActive || prediction == nullptr || recording_is_busy())
+    return VoiceModelTestStatus::Failed;
+  if (!testQueued) {
+    Features::WindowPosition position;
+    if (!audioWindow.position(&position) || position.start != 0 ||
+        position.end != Features::SAMPLE_COUNT) return VoiceModelTestStatus::Failed;
+    // Drain an old live result only after its worker has released the snapshot.
+    portENTER_CRITICAL(&resultLock);
+    if (!jobBusy) resultReady = false;
+    portEXIT_CRITICAL(&resultLock);
+    testQueued = queueWindowInference(position);
+    return VoiceModelTestStatus::Pending;
+  }
+  bool ready = false, ok = false;
+  uint32_t epoch = 0;
+  portENTER_CRITICAL(&resultLock);
+  if (resultReady) {
+    *prediction = result;
+    ok = resultOk;
+    epoch = resultEpoch;
+    resultReady = false;
+    ready = true;
+  }
+  portEXIT_CRITICAL(&resultLock);
+  if (!ready) return VoiceModelTestStatus::Pending;
+  if (!ok || epoch != captureEpoch || !prediction->label || !prediction->label[0])
+    return VoiceModelTestStatus::Failed;
+  return VoiceModelTestStatus::Ready;
+}
+
+void voice_model_end_test() {
+  if (!initialized || !testActive) return;
+  testActive = testQueued = false;
   resetCapture();
   paused = recording_is_busy();
 }

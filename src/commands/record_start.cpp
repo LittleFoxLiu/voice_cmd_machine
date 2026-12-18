@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "voice/recording.h"
+#include "commands/voice_test.h"
 
 namespace {
 constexpr size_t MAX_ARGUMENT_BYTES = 0x60;
@@ -15,6 +16,10 @@ void usage() {
 }
 
 void run(const char *arguments) {
+  if (voiceTestIsBusy()) {
+    Serial.println("Recording: voice test is busy; retry afterward.");
+    return;
+  }
   if (arguments == nullptr || arguments[0] == '\0' ||
       strlen(arguments) >= MAX_ARGUMENT_BYTES) {
     usage();

@@ -36,6 +36,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Flow control native compilation failed." }
     & $taskFlowExe
     if ($LASTEXITCODE -ne 0) { throw "Flow control native tests failed." }
+    $taskVoiceTestExe = Join-Path $taskOut "voice_test_command_test.exe"
+    & $Compiler @taskFlags test/native_recording/voice_test_command_test.cpp src/commands/voice_test.cpp src/commands/record_start.cpp src/input/serial_input.cpp src/control/commands.cpp -o $taskVoiceTestExe
+    if ($LASTEXITCODE -ne 0) { throw "Voice test command native compilation failed." }
+    & $taskVoiceTestExe
+    if ($LASTEXITCODE -ne 0) { throw "Voice test command native tests failed." }
 } finally {
     Pop-Location
 }

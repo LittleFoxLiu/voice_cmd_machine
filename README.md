@@ -43,7 +43,7 @@ has not been compiled or uploaded; the hardware numbers below are historical.
 | `src/voice/voice_model.cpp` | TFLM initialization, audio snapshots, inference worker and validation |
 | `src/voice/generated/voice_model_data.cpp` | Generated model and label metadata (placeholder until training) |
 | `src/commands/display_voice.cpp` | Readable recognized-phrase display, Display target only |
-| `scripts/test_recording.ps1` | Six native test groups; compilation runs only when requested |
+| `scripts/test_recording.ps1` | Seven native test groups; compilation runs only when requested |
 
 ## Wiring
 
@@ -97,6 +97,32 @@ use this path and retain the global 180-degree orientation.
 The display controller owns progress/retries, the output driver owns I2C details,
 and the flow controller owns when each module runs. Future features should follow
 these boundaries; see [AGENTS.md](AGENTS.md).
+
+## One-shot voice test
+
+Send `test` followed by Enter. The command waits one second with the LED off,
+then turns the LED on while collecting exactly 16,000 mono PCM16 samples from
+the existing microphone stream. The LED turns off at capture completion, before
+feature extraction and inference. The single best label is sent through
+`executeCommand("voice", label)` to the OLED, even below normal live confidence
+or confirmation thresholds. `unknown`, `silence`, and `noise` are also shown as
+explicit diagnostic results. Serial output reports the score and processing time.
+
+`src/commands/voice_test.cpp` contains registration, the nonblocking wait,
+capture state, LED indication, timeouts, and result dispatch. Its existing
+`CommandHandler` update callback is advanced by `updateCommands()` in the normal
+flow loop. A separate `VoiceTest` target keeps recording/status commands from
+replacing that callback. `include/commands/voice_test.h` only exposes the shared-PCM
+and capture-error hooks used by the microphone controller. The model reuses its
+existing ring, snapshot, feature cache, and single worker; no
+second I2S reader, extra PCM buffer, or laptop audio transfer is added. Live
+recognition and quiet tracking pause during the test, then resume with fresh
+recognition audio. Dataset recording and a serial voice test cannot start over
+each other. Capture errors and timeouts end the session and release its LED.
+
+The new native regression source covers scheduling, exact sample count, LED
+lifetime, raw-label display, recording exclusion, and failure cleanup. It has not
+been compiled or run as part of this change.
 
 ## Recording command flow
 

@@ -5,6 +5,7 @@
 #include <cstring>
 #include <iostream>
 #include "control/microphone_control.h"
+#include "commands/voice_test.h"
 #include "input/audio_capture.h"
 #include "voice/recording.h"
 #include "voice/voice_model.h"
@@ -24,6 +25,9 @@ void voice_model_process_audio(const int16_t *pcm,size_t count) { inferenceSampl
 bool voice_model_is_enabled() { return production; }
 void voice_model_reset_audio() { ++audioResets; }
 void voice_model_pause_for_recording() { ++recordingPauses; }
+bool voiceTestIsBusy() { return false; }
+void processVoiceTestAudio(const int16_t *, size_t) { assert(false); }
+void voiceTestCaptureError() {}
 esp_err_t i2s_channel_read(i2s_chan_handle_t handle,void *data,size_t capacity,size_t *read,uint32_t timeout) {
   assert(handle!=nullptr && timeout==0);*read=0;
   if(FakeI2S::readError!=ESP_OK) return FakeI2S::readError;
