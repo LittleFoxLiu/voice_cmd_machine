@@ -1,5 +1,10 @@
 # Incremental feature-cache experiment
 
+> Historical report. Benchmark programs/build flags described below were removed
+> from the active project on 2026-12-20. Reproduction requires the
+> [pre-cleanup source archive](../../voice_recog/artifacts/diagnostics/benchmark_cleanup_20261220_161744/source_before_cleanup.zip).
+
+
 Historical experiment snapshot; current branches are listed in [BRANCHES.md](BRANCHES.md).
 
 Branch: `experiment/voice-incremental`, based on opt-in timing baseline `05d8bb2`.

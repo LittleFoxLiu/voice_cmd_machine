@@ -37,8 +37,6 @@ static_assert(Config::INFERENCE_STEP_SAMPLES > 0 &&
 
 bool initialized = false;
 bool attempted = false;
-VoiceModelValidation::GoldenResult goldenStatus;
-VoiceModelValidation::GoldenResult frontendStatus;
 bool paused = false;
 bool testActive = false, testQueued = false;
 uint8_t *arena = nullptr;
@@ -65,8 +63,7 @@ Features::AlignedPcmWindow audioWindow;
 uint64_t scheduledEnd = 0, jobWindowStart = 0;
 int candidate = -1, lastDispatched = -1;
 uint8_t confirmations = 0;
-bool hasDispatched = false;
-unsigned long lastCommandAt = 0, lastLogAt = 0;
+unsigned long lastLogAt = 0;
 
 bool matchesFeatureContract() {
   return Data::sample_rate == Features::SAMPLE_RATE &&
@@ -202,8 +199,8 @@ bool voice_model_init() {
       Data::confidence_threshold > 1) {
     return failInitialization("model metadata or feature configuration does not match firmware");
   }
-  if (!Data::is_production && !VOICE_MODEL_ALLOW_SMOKE) {
-    return failInitialization("synthetic smoke model is disabled (diagnostic build required)");
+  if (!Data::is_production) {
+    return failInitialization("non-production model is not supported");
   }
   for (size_t i = 0; i < Data::label_count; ++i) {
     if (Data::labels[i] == nullptr || Data::labels[i][0] == '\0')
@@ -252,12 +249,6 @@ bool voice_model_init() {
       output->bytes != Data::label_count || !isfinite(input->params.scale) ||
       !isfinite(output->params.scale) || input->params.scale <= 0 || output->params.scale <= 0)
     return failInitialization("model tensor shapes or int8 quantization do not match");
-  goldenStatus = VoiceModelValidation::verifyGolden(*interpreter, Data::sha256);
-  if (goldenStatus.checked && !goldenStatus.passed)
-    return failInitialization(goldenStatus.reason ? goldenStatus.reason : "golden verification failed");
-  frontendStatus = VoiceModelValidation::verifyFrontend(*extractor, features);
-  if (frontendStatus.checked && !frontendStatus.passed)
-    return failInitialization(frontendStatus.reason ? frontendStatus.reason : "frontend verification failed");
   if (xTaskCreate(inferenceWorker, "voice_infer", Config::WORKER_STACK_BYTES,
                   nullptr, tskIDLE_PRIORITY + 1, &worker) != pdPASS)
     return failInitialization("could not start the inference worker");
@@ -305,15 +296,6 @@ void voice_model_poll() {
   portEXIT_CRITICAL(&resultLock);
   const unsigned long now = millis();
   if (!ready || epoch != captureEpoch) return;
-  if (VOICE_BENCHMARK) {
-    Serial.printf("BENCH sample_end=%lu age_ms=%lu feature_us=%lu inference_us=%lu ok=%u heap=%lu largest=%lu cache_frames=%lu\n",
-                  static_cast<unsigned long>(sampleEnd), now - at,
-                  static_cast<unsigned long>(prediction.feature_us),
-                  static_cast<unsigned long>(prediction.inference_us), ok ? 1u : 0u,
-                  static_cast<unsigned long>(ESP.getFreeHeap()),
-                  static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)),
-                  static_cast<unsigned long>(computedFrames));
-  }
   if (Config::RESULT_MAX_AGE_MS > 0 && now - at > Config::RESULT_MAX_AGE_MS) {
     candidate = lastDispatched = -1; confirmations = 0;
     if (now - lastLogAt >= Config::LOG_INTERVAL_MS) {
@@ -339,16 +321,39 @@ void voice_model_poll() {
       if (confirmations < Config::CONFIRMATIONS) ++confirmations;
     } else { candidate = index; confirmations = 1; }
   } else { candidate = -1; confirmations = 0; lastDispatched = -1; }
-  if (!prediction.command || !prediction.command[0]) lastDispatched = -1;
-  if (Data::is_production && confident && confirmations >= Config::CONFIRMATIONS &&
-      prediction.command && prediction.command[0] && index != lastDispatched &&
-      (!hasDispatched || now - lastCommandAt >= Config::DUPLICATE_SUPPRESSION_MS)) {
+  // Keep the actual count for diagnostics; high confidence bypasses only the
+  // second-confirmation requirement, not confidence/margin or dispatch guards.
+  const bool confirmed = confirmations >= Config::CONFIRMATIONS ||
+                         prediction.confidence > Config::SINGLE_RESULT_CONFIDENCE;
+  const bool hasCommand = prediction.command != nullptr && prediction.command[0] != '\0';
+  if (!hasCommand) lastDispatched = -1;
+  if (Data::is_production && confident && confirmed &&
+      hasCommand && index != lastDispatched) {
     executeCommand(prediction.command, prediction.label);
     prediction.accepted = true;
-    lastDispatched = index; lastCommandAt = now; hasDispatched = true;
+    lastDispatched = index;
   }
+  // Diagnostic information follows the same dispatcher as other commands.
+  // The generic log command discards it unless a log session is enabled.
+  // Retain the legacy cooldown_ms trace column; there is no time-based gate.
+  constexpr unsigned long cooldown = 0;
+  const char *reason = prediction.accepted ? "accepted" : !Data::is_production ? "nonproduction"
+      : !hasCommand ? "reject_label" : prediction.confidence < Data::confidence_threshold ? "confidence"
+      : prediction.margin < Config::MIN_MARGIN ? "margin"
+      : !confirmed ? "confirmation"
+      : index == lastDispatched ? "duplicate" : "unexplained";
+  char information[0xC0];
+  const int length = snprintf(information, sizeof(information),
+      "VLOG,%lu,%s,%.6f,%.6f,%u,%s,%lu,%lu,%lu,%lu,%lu,%lu,%u,%lu",
+      static_cast<unsigned long>(now), prediction.label, prediction.confidence, prediction.margin,
+      confirmations, reason, static_cast<unsigned long>(sampleEnd), now - at,
+      static_cast<unsigned long>(prediction.feature_us), static_cast<unsigned long>(prediction.inference_us),
+      static_cast<unsigned long>(computedFrames), cooldown, index == lastDispatched ? 1u : 0u,
+      static_cast<unsigned long>(captureEpoch));
+  if (length > 0 && static_cast<size_t>(length) < sizeof(information)) executeCommand("log", information);
   publicPrediction = prediction; publicReady = true;
-  if (prediction.accepted || now - lastLogAt >= Config::LOG_INTERVAL_MS) {
+  // Reject labels have no command mapping and do not produce result logs.
+  if (hasCommand && (prediction.accepted || now - lastLogAt >= Config::LOG_INTERVAL_MS)) {
     Serial.printf("Voice%s: %s %.3f (margin %.3f), features %lu us, inference %lu us, %s.\n",
                   Data::is_production ? "" : " diagnostic", prediction.label,
                   prediction.confidence, prediction.margin,
@@ -428,7 +433,7 @@ void voice_model_end_test() {
 }
 
 void voice_model_report_status() {
-  Serial.printf("VOICE_STATUS initialized=%u production=%u model_bytes=%u arena_budget=%lu arena_used=%lu step_samples=%lu max_age_ms=%lu mel_bins=%u feature_count=%u fft_fixed=%u cpu_mhz=%lu heap=%lu largest=%lu golden_checked=%u golden_ok=%u golden_max_lsb=%lu golden_cases=%lu frontend_checked=%u frontend_ok=%u frontend_max_lsb=%lu\n",
+  Serial.printf("VOICE_STATUS initialized=%u production=%u model_bytes=%u arena_budget=%lu arena_used=%lu step_samples=%lu max_age_ms=%lu mel_bins=%u feature_count=%u fft_fixed=%u cpu_mhz=%lu heap=%lu largest=%lu\n",
                 initialized ? 1u : 0u, Data::is_production ? 1u : 0u, Data::model_size,
                 static_cast<unsigned long>(Data::tensor_arena_bytes),
                 static_cast<unsigned long>(interpreter ? interpreter->arena_used_bytes() : 0),
@@ -437,10 +442,5 @@ void voice_model_report_status() {
                 static_cast<unsigned>(VOICE_FIXED_FFT),
                 static_cast<unsigned long>(getCpuFrequencyMhz()),
                 static_cast<unsigned long>(ESP.getFreeHeap()),
-                static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)),
-                goldenStatus.checked ? 1u : 0u, goldenStatus.passed ? 1u : 0u,
-                static_cast<unsigned long>(goldenStatus.max_lsb),
-                static_cast<unsigned long>(goldenStatus.cases),
-                frontendStatus.checked ? 1u : 0u, frontendStatus.passed ? 1u : 0u,
-                static_cast<unsigned long>(frontendStatus.max_lsb));
+                static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));
 }

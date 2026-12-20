@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #ifndef VOICE_FIXED_FFT
-#define VOICE_FIXED_FFT 0  // Adopted detail64 uses the float32 training frontend.
+#define VOICE_FIXED_FFT 1  // Integer FFT with 64 Mel bands; float-trained model retained.
 #endif
 #ifndef VOICE_FIXED_FFT_CHECKS
 #define VOICE_FIXED_FFT_CHECKS 0

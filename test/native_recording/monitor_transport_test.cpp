@@ -14,13 +14,16 @@ bool recording_binary_frame_active() { return false; }
 
 int main() {
   const uint8_t off[] = {0xAE};
+  assert(getDisplayBuffer() == nullptr);
   assert(getDisplayGraphics() == nullptr);
   assert(!sendDisplayCommands(off, sizeof(off)) && !writeDisplayBufferChunk(0, 16));
   Wire.beginSuccess = false; assert(!initializeDisplay());
   Wire.beginSuccess = true; FakeOLED::beginSuccess = false; assert(!initializeDisplay());
   FakeOLED::beginSuccess = true; assert(initializeDisplay());
   assert(getDisplayGraphics() != nullptr && FakeOLED::rotation == 2);
-  assert(Wire.sda == 3 && Wire.scl == 4 && Wire.frequency == 100000 && FakeOLED::address == 0x3C);
+  assert(Wire.sda == 3 && Wire.scl == 4 && Wire.frequency == DisplayConfig::I2C_FREQUENCY && FakeOLED::address == 0x3C);
+
+  assert(getDisplayBuffer() == FakeOLED::buffer.data());
 
   for (size_t i = 0; i < FakeOLED::buffer.size(); ++i) FakeOLED::buffer[i] = static_cast<uint8_t>(i * 17);
   for (size_t offset = 0; offset < MONITOR_FRAME_BYTES; offset += MONITOR_TRANSFER_BYTES) {

@@ -4,35 +4,53 @@ PlatformIO/Arduino firmware for the Adafruit QT Py ESP32-C3 with an INMP441 I2S 
 
 ## Retained branches
 
-The checkout remains **`feature/voice-integer-fft`**. Its current detail64 update
-uses **float32 FFT** (`VOICE_FIXED_FFT=0`) to match the adopted training frontend;
-the branch name does not describe this new model configuration. The original
-integer settings remain in Git history. No branches were switched for this update.
+The checkout remains **`feature/voice-integer-fft`** and now selects
+**integer FFT with 64 Mel bands** (`VOICE_FIXED_FFT=1`). The existing float-trained
+detail64 model is retained after a numerical/prediction reference comparison.
+The float backend remains selectable with `VOICE_FIXED_FFT=0`. No branches were
+switched. The subsequent OLED experiment compiled and uploaded integer64;
+see [the display test results](docs/OLED_PERFORMANCE.md) for the measured scope.
 See [branch history](docs/BRANCHES.md) for the older variants.
 
 ## Adopted detail64 model
 
 The model and metadata are installed from
-`../voice_recog/artifacts/training_runs/adopted_detail64_20261218/export` using the
-existing installer and that export's `commands_config.json`.
+`../voice_recog/artifacts/training_runs/20261218_153321_4decb3/export`.
+Its SHA256 is `54694083e18f22a4511786db7c4f29272fb11d3b4daf0b78040d33d4d7bbc247`.
+The integer64 selection does not regenerate or reinstall model bytes or metadata.
 
 - Model: 125,720 bytes, fully int8, 14 labels and unchanged OLED-only mappings.
 - Input: `[1, 49, 64, 1]`, 3,136 int8 values. Feature extraction and cached rows
   each use 12,544 bytes of float storage; both sizes derive from `FEATURE_COUNT`.
 - Audio/window: unchanged 16 kHz mono PCM16, one second, periodic Hann480,
   hop320, FFT512, Mel80-7600 Hz, natural log with a 1e-6 floor.
-- Frontend: the existing float32 radix-2 path matches the adopted trainer's
-  coefficient precision and ordered sparse Mel sums. Integer FFT parity for
-  this model has not been checked, so integer FFT is not selected by default.
+- Recognition windows advance by 320 samples (20 ms), while retaining one second
+  of audio per window. This matches one feature-frame hop. The single worker
+  schedules the latest window when free, so actual inference intervals may be
+  longer than 20 ms; jobs are not queued without bound.
+- Frontend: integer FFT is selected by default; the 64-band sparse Mel/power/log
+  stage and normalization remain unchanged. Training still uses float32 radix-2.
+  The integer path is numerically close, not bit-identical. Reference checks found
+  no changed labels or mapped-command eligibility across 115 synthetic signals,
+  140 held-out clips, and 1,111 rolling windows; changed quantized inputs differed
+  by at most one level. Two unknown-label windows crossed the raw confidence
+  threshold without becoming commands. See [the compatibility report](../voice_recog/artifacts/diagnostics/integer64_20261218_210355/REPORT.md).
+  Those initial checks used a Python reference validated against an existing
+  20-band C++ binary. The later OLED experiment also compiled the real 64-band
+  implementation: all 115 native vectors and four wrapped cases passed, and
+  cached/full integer64 features matched exactly. See the display test report.
 - The old 624 ms result-age cutoff was measured for the earlier integer model.
   It is disabled pending new timing measurements. This does not establish a new
   latency bound or resolve any unmeasured performance issue.
 - Tensor-arena budget remains the export's 98,304 bytes; the existing firmware
-  ceiling is 150 KiB. Actual tensor allocation and free RAM are unverified.
+  ceiling is 150 KiB. The preceding float-board diagnosis measured 18,756 bytes
+  of arena use and 65,812 bytes free heap. The integer64 OLED experiment measured
+  18,756 arena bytes and 65,724 bytes free heap; final-image status is in its report.
 
-Per the latest scope, this update includes no smoke test, firmware/native build,
-upload, or live hardware checks. Model checksum, installed metadata, and source
-contract consistency were checked. `voicestatus` now reports Mel bands, feature
+The initial model update was source-only. The later user-authorized OLED work
+included native builds, firmware uploads and board timing/recording checks.
+Model bytes and installed metadata were preserved. These checks do not establish
+live spoken-command accuracy. `voicestatus` now reports Mel bands, feature
 count, and FFT selection alongside its existing allocation/timing diagnostics.
 The performance reports below describe older models and remain historical.
 
@@ -44,6 +62,7 @@ The performance reports below describe older models and remain historical.
 - A trained TFLite Micro model handles voice recognition; loudness detection only manages the quiet display timeout. **Accepted voice phrases only print text on the OLED. They never invoke LED commands**, including the phrases "light on" and "light off".
 - Serial LED commands remain explicit manual commands. Voice display is a separate Display-target handler.
 - Dataset capture uses the same LED command handler: `on` during capture, then `off` when the 16,000 samples are complete or capture fails/is cancelled. Manual `on` stays steadily lit. The recorder leaves the LED off after capture; USB transfer happens afterward.
+- Live recognition requires two consecutive matching predictions that pass confidence/margin checks before displaying a command. Same-label suppression still applies. There is no global command cooldown: a different command may dispatch as soon as its two matching predictions pass the remaining checks.
 - Accepted recognition uses `executeCommand(prediction.command, prediction.label)`. The registered `voice` callback receives the label, resets quiet tracking, and queues OLED text through the existing argument-taking handler API.
 - No audio is sent anywhere during normal recognition. Explicit serial `record label [number]` requests capture one second from the board microphone for USB dataset collection.
 - The adopted real-data detail64 model is installed in the firmware source. Its 92.9% desktop test result does not establish ESP32 accuracy or timing.
@@ -83,7 +102,7 @@ Set-Location 'C:\Users\Gary Liu\Desktop\voice_cmd_machine'
 
 The pinned TFLM dependency is `spaziochirale/Chirale_TensorFLowLite@2.0.0`, built from source for the C3. The first dependency build takes longer than incremental builds. The runtime registers only Conv2D, DepthwiseConv2D, AveragePool2D, FullyConnected, Reshape and Softmax. Do not substitute a general Python/PC recognizer.
 
-For hardware upload, monitoring, recording commands, training, feature parity tests, model installation and the complete hardware checklist, follow [../voice_recog/README.md](../voice_recog/README.md). Close the serial monitor before running the collector; both use the same native USB port.
+For hardware upload, monitoring, recording commands, training, feature parity tests, model installation and the complete hardware checklist, follow [../voice_recog/README.md](../voice_recog/README.md). Close the serial monitor before running the dataset collector; both use the same native USB port.
 
 ## Control flow and segmented OLED updates
 
@@ -128,9 +147,12 @@ Send `test` followed by Enter. The command waits one second with the LED off,
 then turns the LED on while collecting exactly 16,000 mono PCM16 samples from
 the existing microphone stream. The LED turns off at capture completion, before
 feature extraction and inference. The single best label is sent through
-`executeCommand("voice", label)` to the OLED, even below normal live confidence
-or confirmation thresholds. `unknown`, `silence`, and `noise` are also shown as
-explicit diagnostic results. Serial output reports the score and processing time.
+`executeCommand("voice", label)` to the OLED, bypassing live confidence, margin,
+and repeated-confirmation checks. `unknown`, `silence`, and `noise` are also shown as
+explicit diagnostic results. Serial result lines report scores and processing
+time only for command-mapped labels. `silence`, `noise`, and `unknown` predictions
+do not produce result lines in live recognition or `test`; errors/status output
+remain available.
 
 `src/commands/voice_test.cpp` contains registration, the nonblocking wait,
 capture state, LED indication, timeouts, and result dispatch. Its existing
@@ -176,65 +198,112 @@ Packets use an explicitly encoded 24-byte LE header, corresponding to Python `<8
 
 BEGIN is UTF-8 JSON containing label, sample number, rate, sample count, channels, bits, byte order, format and window duration. PCM contains raw signed16 LE samples. END JSON includes total sample count and CRC32 of the entire PCM clip. ERROR JSON reports the reason for aborting. The receiver also verifies requested label/number, strict metadata, sequence continuity, exact byte count and total checksum before saving a unique WAV. Log text can occur between frames; output is gated while a binary frame is partially transmitted. No clip is saved on a partial, corrupt or incomplete transfer.
 
-## Memory and hardware status
+## Runtime status and retained regression checks
 
-The inference arena is dynamically allocated only when a model is present and accepted. The default budget is 96 KiB, with a hard limit of 150 KiB. Two PCM windows, feature/FFT workspace and a worker stack are additional allocations; recording temporarily adds 32,000 bytes. Boot diagnostics print actual tensor allocation/free heap, and predictions print timings. Static build RAM is not total runtime RAM.
+`voicestatus` reports model initialization, production metadata, tensor-arena use,
+window stride/age limit, feature dimensions, FFT selection, CPU speed and heap.
+The runtime still validates the FlatBuffer, tensor shapes, quantization, arena
+budget, command mappings and compatibility with the pinned Dense operator.
 
-Historical verification before the control-layer redesign: all 44 Python tests and all four original native firmware groups passed; the actual 8,016-byte generated int8 model also built successfully for the C3 and the original placeholder source/build was restored. The final generated-model build used 465,523 bytes of application flash; the restored default firmware used 457,259 bytes. Both used 20,548 bytes of static RAM. See [the verification report](../voice_recog/VERIFICATION.md) for commands and limits.
+The manual `test` command and host regression tests remain available. Native
+feature readers extract PCM features for numerical checks; they no longer run
+host timing loops. Feature-cache tests retain exact-output and frame-reuse
+assertions. Validation must still be explicitly requested before compiling.
 
-The authorized December 2026 performance experiments now supersede the earlier
-source-only control-layer status. Firmware branch `feature/voice-integer-fft`
-selects a fixed-point FFT, overlapping feature cache, 100 ms window stride and
-one worker. All six native workflow groups, cache tests and 53 Python tests pass.
-The corrected synthetic model was uploaded and passed eight exact network
-vectors plus a frontend fixture within one quantization step. Its board stress
-run achieved 74 ms median processing age / 83 ms p95, with zero reported I2S or
-display errors and three CRC-valid recordings. Complete spoken-command latency,
-visual pixel correctness and trained speech accuracy are separate, unmeasured claims.
+Benchmark build environments, `dbench`, alternate runtime display-policy setters,
+benchmark-only telemetry and optional startup golden-fixture execution were
+removed. The old experiment programs and pre-cleanup source are preserved in
+[the historical source archive](../voice_recog/artifacts/diagnostics/benchmark_cleanup_20261220_161744/source_before_cleanup.zip).
+Earlier reports in `docs/` describe archived experiments, not available commands
+in this checkout. Current OLED measurements are in [the display results](docs/OLED_PERFORMANCE.md).
 
-The original source is preserved on `backup/voice-latency-20261213`. See
-[the final experiment report](docs/LATENCY_EXPERIMENTS.md) for all six comparisons,
-memory, the Dense quantization compatibility fix, reproduction commands, artifact
-locations, and final normal-firmware restoration status. The default generated
-model remains the user's original empty placeholder; train and install a real
-model before expecting spoken commands.
+## Serial file logging and opt-in voice diagnosis
 
-Final normal upload and placeholder verification passed on COM13: 461,373 bytes
-application flash, 20,756 bytes static RAM, 277,536 bytes free runtime heap.
-A final OLED stress/CRC-recording check passed with no reported capture/display
-errors. The original generated source was restored byte for byte; diagnostic
-fixtures were removed. See the report for numerical checks and cold/reset costs.
+PlatformIO's built-in `log2file` filter is enabled in `platformio.ini`. Opening the
+normal serial monitor automatically saves received serial text to:
 
-## Incremental feature-cache experiment
+```text
+logs/device-monitor-<date-time>.log
+```
 
-The `experiment/voice-incremental` branch adds `voice/voice_window.*` for fixed-grid
-PCM snapshots and `voice/voice_feature_cache.*` for worker-owned feature reuse.
-Microphone capture still only copies PCM; no FFT is performed on the main loop.
-The ring retains one additional 320-sample hop (640 bytes), so aligning a snapshot
-backward by up to 319 samples never reads overwritten audio. Window boundaries
-align to the existing 20 ms feature grid and the model's one-second/49x64 input
-contract is unchanged.
+The monitor prints the full save path when it opens. Each launch normally creates
+a new timestamped text log; `logs/` is ignored by Git. There is no separate Python
+collector to start, and this is a host setting that needs no firmware upload.
 
-A cached window advanced by 200 ms computes 10 new rows and reuses 39, while a
-100 ms advance computes 5 new rows. Cold windows, resets, or advances of at least
-980 ms compute all 49 rows. Recording/error epochs invalidate the worker cache.
-This optimization therefore does not solve a compute bottleneck whose windows
-advance by more than the available overlap; it must be evaluated on the board.
-`BENCH` logs include `cache_frames` to distinguish warm and cold work.
+From this project directory, open the monitor using PlatformIO's Monitor button
+or its terminal command:
 
-Native checks: `scripts/test_feature_cache.ps1 -Compiler <path-to-g++>` verifies
-bit-exact full/cached output, irregular capture chunks, wraparound, resets/gaps,
-invalid inputs, and reports host-only timings. Existing native/Python parity
-checks remain applicable. See `docs/INCREMENTAL_EXPERIMENT.md` for observed
-results and memory/measurement limits.
+```powershell
+pio device monitor
+```
 
-## Integer FFT algorithm experiment
+Then send one command per line:
 
-`experiment/voice-fixed-fft` selects `VOICE_FIXED_FFT=1` by default after native
-numerical checks. Define `VOICE_FIXED_FFT=0` for the original floating FFT. The
-integer backend uses Q30 audio/FFT values, Q31 window/twiddle coefficients and
-64-bit products, scales down each FFT stage, then restores the original FFT
-amplitude before unchanged mel/power/log processing. It uses the same 10,636-byte
-extractor workspace. It is an approximation within the existing tested feature
-tolerances, not a bit-identical replacement: real speech accuracy remains untested.
-See `docs/FIXED_FFT_EXPERIMENT.md` and `scripts/test_fixed_features.py`.
+```text
+vlog
+vstat
+vstop
+```
+
+`vlog` enables detailed live voice decisions, `vstat` reports the trace state,
+and `vstop` stops and drains it. These commands are manual: the monitor does not
+send them automatically. Send `vstop` before closing the monitor with Ctrl+C.
+Ordinary serial output continues to be saved until the monitor closes. If the
+monitor was closed while a trace was enabled, check `vstat` when reconnecting;
+stop that session before starting another. Close the monitor before dataset
+recording or upload so another tool can use COM13.
+
+The firmware path is unchanged:
+
+```text
+voice_model.cpp -> executeCommand("log", information)
+  -> commands/voice_log.cpp -> output/log.cpp
+  -> USB serial -> PlatformIO log2file -> computer text log
+```
+
+`output/log.cpp` copies single-line messages into eight fixed queue slots and
+attempts one complete serial line per update when TX space is available. It
+retains recording transport guards, sequence numbers, drop counts and deferred
+stop/drain handling. It has no filesystem or PCM buffer. Other modules can use
+`executeCommand("log", "temperature,23.5")`; the command adapters use the
+independent `Log` target. No prediction-polling observer was added.
+
+Detailed voice rows include labels, confidence/margin, confirmation counts, the
+blocking gate, audio-window end/age, feature/inference time, newly computed rows,
+duplicate state and capture epoch. Current cooldown values remain zero. An
+accepted result means command dispatch, not optical display completion. Failed,
+stale or invalidated jobs may only appear in existing rate-limited error text.
+Reject-label results remain suppressed outside an enabled trace.
+
+Live recognition still needs two matching qualifying results unless confidence
+is strictly above 90%; margin, command mapping and duplicate checks remain in
+force. File capture does not change those rules. Do not use `test` or dataset
+recording when diagnosing the normal live path, as they intentionally pause it.
+
+Files contain received serial text, including `LOG_BEGIN`/`LOG`/`LOG_END` records;
+they are not JSONL and no automatic summary is produced. Logs can contain other
+status/error text. Missing end markers, sequence gaps and drop counters are
+useful when reviewing an interrupted session. The native command/output
+regression remains in `scripts/test_recording.ps1`; it is independent of the
+retired Python collector.
+
+## Faster OLED updates
+
+Normal firmware now defaults to 400 kHz I2C and uploads the bounded region covering
+old and new screen content. It keeps 16-byte steps interleaved with microphone
+service and uses the existing single graphics buffer. Shorter text clears the
+old text; modes, failed/partial updates and replacement requests remain handled.
+Unknown/mode-controlled RAM is refreshed fully before normal partial updates.
+
+`output/display_config.h` holds the fixed 400 kHz clock. The controller always
+uses partial uploads with brief hiding: keeping the display on saved only about
+1 ms and did not receive a confirmed physical visual check. An I2C acknowledgement
+alone cannot confirm pixels.
+
+[Measured comparison and limitations](docs/OLED_PERFORMANCE.md): typical warmed
+text command-to-acknowledgement time fell from about 302 ms to 60 ms under a
+matched two-updates-per-second workload. That run had no reported capture errors;
+artificial ~40 requests/second replacement stress still caused capture errors.
+Benchmark environments, commands, policy switches and dedicated timing scripts
+have been removed from this checkout. Historical results and source backups are
+retained for reference; no benchmark code is needed for the selected behavior.

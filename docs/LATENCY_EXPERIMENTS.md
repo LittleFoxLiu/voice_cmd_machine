@@ -1,5 +1,10 @@
 # Voice responsiveness experiments
 
+> Historical report. Benchmark programs/build flags described below were removed
+> from the active project on 2026-12-20. Reproduction requires the
+> [pre-cleanup source archive](../../voice_recog/artifacts/diagnostics/benchmark_cleanup_20261220_161744/source_before_cleanup.zip).
+
+
 Historical measurement report. Current branch choices and the newly enabled
 624 ms integer stale-result cutoff are documented in [BRANCHES.md](BRANCHES.md).
 Branch names below refer to the pre-consolidation archived snapshots; the

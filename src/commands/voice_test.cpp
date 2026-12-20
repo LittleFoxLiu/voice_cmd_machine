@@ -91,12 +91,14 @@ void update() {
   if (status == VoiceModelTestStatus::Ready) {
     finishTest();
     // Explicit test shows the best label, including unknown/silence/noise, even
-    // below live confidence/confirmation thresholds. It only requests OLED text.
+    // bypassing live confidence, margin, and confirmation checks. OLED text only.
     executeCommand("voice", prediction.label);
-    Serial.printf("Test: %s %.3f (margin %.3f), features %lu us, inference %lu us.\n",
-                  prediction.label, prediction.confidence, prediction.margin,
-                  static_cast<unsigned long>(prediction.feature_us),
-                  static_cast<unsigned long>(prediction.inference_us));
+    if (prediction.command != nullptr && prediction.command[0] != '\0') {
+      Serial.printf("Test: %s %.3f (margin %.3f), features %lu us, inference %lu us.\n",
+                    prediction.label, prediction.confidence, prediction.margin,
+                    static_cast<unsigned long>(prediction.feature_us),
+                    static_cast<unsigned long>(prediction.inference_us));
+    }
   } else if (status == VoiceModelTestStatus::Failed) {
     failTest("feature extraction or model inference failed");
   } else if (now - phaseStartedAt >= INFERENCE_TIMEOUT_MS) {

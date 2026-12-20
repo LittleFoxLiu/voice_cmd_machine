@@ -16,17 +16,35 @@ in their own classified directories and files.
 
 ## Current detail64 model contract
 
-- The checkout remains `feature/voice-integer-fft`, but the adopted detail64 model
-  requires the current default `VOICE_FIXED_FFT=0` float32 radix-2 frontend.
-  Do not restore integer FFT without numerical parity checks against its trainer.
+- The checkout remains `feature/voice-integer-fft`. The user explicitly selected
+  `VOICE_FIXED_FFT=1` with the current 64-band detail64 model. Keep this default;
+  `VOICE_FIXED_FFT=0` remains available for float32 frontend comparisons.
+- The trainer remains float32 radix-2; integer FFT is an approximation. The
+  2026-12-18 reference comparison covered 115 synthetic signals, 140 held-out
+  clips, and 1,111 rolling windows: input differences were at most one int8 level,
+  with no changed labels or mapped-command eligibility decisions. Artifacts are in
+  `../voice_recog/artifacts/diagnostics/integer64_20261218_210355/`.
+  Two `unknown` windows crossed the raw confidence threshold; neither mapped to
+  a command. That Python translation was checked against the existing 20-band C++ binary;
+  those first checks did not compile or upload 64-band firmware. Subsequent OLED
+  testing compiled the actual 64-band frontend (115 vectors plus four wrapped
+  cases), verified cache reuse, and ran integer64 on the board. Evidence is under
+  `../voice_recog/artifacts/diagnostics/oled_speed_20261218_213347/`. Keep Python,
+  native C++, board timing and spoken accuracy claims separate.
+- Recognition window stride is currently 320 samples (20 ms) at 16 kHz; each
+  window still covers one second. Preserve frame-hop alignment and the bounded
+  single-worker/latest-window scheduler; this setting is not a measured rate.
 - Use 64 Mel bands and `[1,49,64,1]` int8 input; buffer/cache sizes and shape checks
   derive from `MEL_BINS`/`FEATURE_COUNT`. Keep the other audio/frontend settings.
-- Installed model/metadata come from the adopted_detail64_20261218 export. Do not
-  mix these bytes with old metadata or regenerate them from another recipe.
-- The old 624 ms integer-model cap is disabled pending new measurements; do not
-  claim allocation, performance, overflow, or live recognition has been verified.
-- The user narrowed this update to firmware changes/install only: no smoke test,
-  build, or upload was performed. Future validation still requires authorization.
+- Current installed model/metadata match training run `20261218_153321_4decb3`,
+  SHA256 `54694083e18f22a4511786db7c4f29272fb11d3b4daf0b78040d33d4d7bbc247`.
+  Do not mix these bytes with old metadata or regenerate them from another recipe.
+- Keep the old 624 ms result-age cap disabled. The integer64 OLED comparison
+  measured roughly 249 ms median window age at two text updates per second with
+  400 kHz partial uploads. This is not speech-to-display latency or an age bound.
+- Runtime/allocation evidence now exists for integer64; consult the dated OLED
+  reports for the last verified firmware image. Earlier 2.05 s feature readings
+  belong to the float build. Do not claim live recognition accuracy was verified.
 
 ## Architecture and file placement
 
@@ -130,7 +148,7 @@ quiet timeout -> dark command -> queued display-off mode
   or manual central list solely for registration.
 - Command-specific argument validation belongs in the command file. Arguments
   are consumed synchronously; copy anything retained after the callback returns.
-- LED, Display, Recording, and VoiceTest command targets are independent. A command must
+- LED, Display, Recording, VoiceTest, and Log command targets are independent. A command must
   not replace an active command for a different target.
 - Commands draw into the shared graphics buffer and queue a frame or short mode
   sequence. Queue acceptance is not confirmation that a frame reached hardware.
@@ -168,6 +186,20 @@ quiet timeout -> dark command -> queued display-off mode
   may show low-confidence and reject labels; normal live filters remain in force.
   Reuse existing model buffers/worker, pause live/quiet handling during the test,
   prevent competing serial recordings, and clean up on errors/timeouts.
+- Live recognition normally requires two consecutive matching confident
+  predictions (`CONFIRMATIONS=0x02`). A prediction strictly above 0.90 confidence
+  (`SINGLE_RESULT_CONFIDENCE`) needs only one qualifying result; exactly 0.90
+  still needs two. Preserve the baseline confidence/margin, production/mapping
+  and duplicate gates for both paths. Log the actual confirmation count and
+  advertise `single_above` in the voice-log configuration. Reset on low confidence, inference
+  failure, stale results, and audio resets. Preserve command mappings, same-label
+  suppression and the separate one-shot `test` path. The user explicitly removed
+  the global one-second cooldown; do not restore a time-based command gate. Keep
+  the legacy trace `cooldown_ms` column at zero for reader compatibility.
+- Suppress serial prediction-result lines for unmapped/reject labels in both
+  live recognition and `test`: `silence`, `noise`, and `unknown` have no command
+  mapping. Keep their prediction state, acceptance rules, and OLED behavior;
+  error/status diagnostics remain available. Do not add label-name lists to input.
 - The old "Ahh!!" loudness command is permanently removed. Do not restore it as
   a fallback or diagnostic command. Loudness only supports quiet timing; five
   continuous seconds of quiet request display off. Accepted voice activity
@@ -207,8 +239,62 @@ quiet timeout -> dark command -> queued display-off mode
    preference by automatically compiling host tests instead.
 4. Update meaningful regression sources for behavioral changes. When validation
    is requested, `scripts/test_recording.ps1 -Compiler <path-to-g++>` compiles and
-   runs seven native groups, including display transport, flow scheduling, and the voice test command.
+   runs nine native groups, including display transport/regions, flow scheduling, the voice test command, and the voice logger.
 5. For model/features or protocol changes, keep the sibling `voice_recog` project
    synchronized and use the relevant tests there when validation is requested.
 6. Report actual checks, and distinguish source review, compilation, test runs,
    upload, and hardware observation. Never claim a check that was not performed.
+
+## Opt-in voice decision logging
+
+- The call flow is `voice_model.cpp -> executeCommand("log", information) ->
+  commands/voice_log.cpp -> output/log.cpp -> PlatformIO serial monitor/log file`.
+  Preserve this dispatcher path; do not add a prediction-polling logger or a
+  direct model-to-output call.
+- `output/log.cpp` is a generic bounded text sink. It owns queue copies, sequence
+  numbers, serial transport, start/stop state, and drop accounting. It must not
+  know voice labels, model gates, or model metadata. Other modules may log their
+  own information through the same command. Do not transmit PCM here.
+- `commands/voice_log.cpp` owns the thin `log`/`vlog`/`vstop`/`vstat` adapters and
+  independent `Log` target/update callback. The voice command supplies its session
+  metadata; the model supplies its actual decision data through the handler.
+- Preserve the live acceptance gates and default rejection-label serial silence.
+  Only an explicitly enabled log session transmits reject-label prediction rows.
+  Respect recording transport guards and report drops; logging must not change OLED timing.
+- Normal serial capture uses PlatformIO's built-in `log2file` monitor filter,
+  configured in `platformio.ini`. Opening the monitor saves received text to
+  ignored `logs/device-monitor-<date-time>.log`. No standalone Python collector,
+  automatic `vlog`/`vstop`, JSONL wrapping or automatic summary is required.
+- Users send `vlog`/`vstop` manually for detailed decisions; `vstat` reports state.
+  Stop a trace with `vstop` before closing the monitor. File recording continues
+  for ordinary serial output until the monitor closes.
+- Retired collector/tests and dependencies of historical diagnostics are stored
+  only in `../voice_recog/artifacts/diagnostics/serial_log_migration_20261220_160241/`.
+  Keep those historical tools reproducible without restoring an active collector
+  to firmware `scripts/`. Old JSONL reports are historical evidence, not the new
+  monitor's output format.
+
+## Tested OLED transfer policy
+
+- `include/output/display_config.h` contains the fixed 400 kHz I2C constant.
+  The display controller always uses partial content-region uploads and hides
+  during transfers. Keep 16-byte maximum chunks; no runtime policy setters.
+- The display controller scans the physical framebuffer in its scheduled prepare
+  step, after microphone service. Command callbacks only queue work. New requests
+  replace pending ones before scanning; do not scan/render repeatedly in input.
+- Track conservative old/new nonzero bounds, including interrupted transfers, to
+  clear shorter text correctly. Keep the single framebuffer. Mode changes and
+  unknown RAM require a full refresh; preserve dark/full cancellation and retries.
+- Benchmark environments, `dbench`, runtime display-policy setters and benchmark
+  telemetry were removed on 2026-12-20. Do not recreate them from historical
+  experiment documentation unless a new request explicitly requires them.
+- Keep the manually invoked voice `test` command and host regression tests, as
+  explicitly requested. Model validation keeps production Dense-quantization
+  checks; optional synthetic/golden benchmark fixtures are no longer in firmware.
+- The matched two-updates/second comparison reported no capture errors, but
+  approximately 40 replacement requests/second produced capture errors across
+  all tested policies. Preserve this limitation; do not claim arbitrary-load
+  microphone safety or optical pixel correctness from I2C acknowledgements.
+- Keep validation artifacts under sibling `voice_recog/artifacts/diagnostics/`
+  with explicit output paths. No automatic future builds/uploads are authorized
+  just because the OLED experiment included them.

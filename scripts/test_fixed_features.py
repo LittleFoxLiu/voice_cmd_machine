@@ -1,4 +1,4 @@
-"""Numerical/quantized-input checks for opt-in fixed FFT; host timings only."""
+"""Numerical/quantized-input checks for the fixed FFT frontend."""
 from __future__ import annotations
 import argparse
 import json
@@ -57,11 +57,11 @@ def run(args):
     vectors["chirp"] = np.rint(30000*np.sin(2*np.pi*(40*time + 0.5*7900*time*time))).astype(np.int16)
     vectors["sparse_low"] = np.where(random.random(n) < 0.1, random.choice((-1, 1), n), 0).astype(np.int16)
 
-    def extract(variant, pcm, oldest=0, iterations=1):
+    def extract(variant, pcm, oldest=0):
         source = directory / "pcm.bin"
         destination = directory / (variant + ".bin")
         source.write_bytes(np.asarray(pcm, dtype="<i2").tobytes())
-        call = subprocess.run([str(executables[variant]), str(source), str(destination), str(oldest), str(iterations)],
+        call = subprocess.run([str(executables[variant]), str(source), str(destination), str(oldest)],
                               check=True, capture_output=True, text=True, timeout=30)
         return np.frombuffer(destination.read_bytes(), dtype="<f4"), json.loads(call.stdout)
 
@@ -95,8 +95,6 @@ def run(args):
         wrapped = np.roll(pcm, oldest)
         fixed, _ = extract("checked", wrapped, oldest)
         if not np.allclose(fixed, golden, atol=0.003, rtol=0.0005): failures.append({"name": f"wrapped_{oldest}"})
-    _, float_bench = extract("float", pcm, iterations=100)
-    _, fixed_bench = extract("fixed", pcm, iterations=100)
     report = {"vectors": len(records), "wrapped_cases": 4, "failures": failures,
               "feature_tolerances": {"absolute": 0.003, "relative": 0.0005},
               "max_feature_error_vs_float": max(item["max_feature_error_vs_float"] for item in records),
@@ -104,7 +102,6 @@ def run(args):
               "quantized_changed": sum(item["quantized_changed"] for item in records),
               "quantized_elements": len(records)*int(np.prod(feature_shape(config))),
               "quantized_max_delta": max(item["quantized_max_delta"] for item in records),
-              "host_only_float": float_bench, "host_only_fixed": fixed_bench,
               "checked_arithmetic": "GCC -ftrapv plus per-stage int32 range assertions; all vectors completed",
               "records": records}
     (directory / "report.json").write_text(json.dumps(report, indent=2) + "\n")

@@ -95,10 +95,19 @@ int main() {
   assert(!voiceTestIsBusy() && !modelSession && lastClipSamples == 16000);
   assert(shownLabels.size() == 1 && shownLabels.back() == "white_light");  // Low confidence still displays.
 
-  // Rejection labels are visible only as explicitly requested diagnostic text.
-  nextPrediction.label = "noise"; nextPrediction.command = nullptr;
-  beginCapture(); completeClip(); updateCommands();
-  assert(shownLabels.size() == 2 && shownLabels.back() == "noise");
+  assert(std::any_of(Serial.logs.begin(), Serial.logs.end(), [](const std::string &line) {
+    return line.find("Test: white_light ") == 0;
+  }));
+  // Reject predictions keep the requested OLED behavior but have no serial result line.
+  for (const char *label : {"silence", "noise", "unknown"}) {
+    nextPrediction.label = label; nextPrediction.command = nullptr;
+    const size_t beforeShown = shownLabels.size(), beforeLogs = Serial.logs.size();
+    beginCapture(); completeClip(); updateCommands();
+    assert(shownLabels.size() == beforeShown + 1 && shownLabels.back() == label);
+    for (size_t i = beforeLogs; i < Serial.logs.size(); ++i) {
+      assert(Serial.logs[i].find(std::string("Test: ") + label + " ") != 0);
+    }
+  }
 
   const size_t previousResults = shownLabels.size();
   nextStatus = VoiceModelTestStatus::Pending;

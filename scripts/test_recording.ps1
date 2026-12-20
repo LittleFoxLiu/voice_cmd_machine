@@ -1,9 +1,9 @@
-param([string]$Compiler = "g++")
+param([string]$Compiler = "g++", [string]$OutputDirectory = "")
 $ErrorActionPreference = "Stop"
 $taskRoot = Split-Path -Parent $PSScriptRoot
 Push-Location -LiteralPath $taskRoot
 try {
-    $taskOut = Join-Path $taskRoot ".pio/native-recording"
+    $taskOut = if ($OutputDirectory) { [System.IO.Path]::GetFullPath($OutputDirectory) } else { Join-Path $taskRoot ".pio/native-recording" }
     New-Item -ItemType Directory -Path $taskOut -Force | Out-Null
     $taskFlags = @("-std=c++17", "-Wall", "-Wextra", "-Werror", "-pedantic", "-static-libgcc", "-static-libstdc++", "-I", "test/native_recording", "-I", "include")
     $taskRecordExe = Join-Path $taskOut "recording_test.exe"
@@ -41,6 +41,16 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Voice test command native compilation failed." }
     & $taskVoiceTestExe
     if ($LASTEXITCODE -ne 0) { throw "Voice test command native tests failed." }
+    $taskVoiceLogExe = Join-Path $taskOut "voice_log_command_test.exe"
+    & $Compiler @taskFlags test/native_recording/voice_log_command_test.cpp src/commands/voice_log.cpp src/output/log.cpp src/control/commands.cpp -o $taskVoiceLogExe
+    if ($LASTEXITCODE -ne 0) { throw "Voice log command native compilation failed." }
+    & $taskVoiceLogExe
+    if ($LASTEXITCODE -ne 0) { throw "Voice log command native tests failed." }
+    $taskRegionsExe = Join-Path $taskOut "display_regions_test.exe"
+    & $Compiler @taskFlags test/native_recording/display_regions_test.cpp src/output/display_control.cpp -o $taskRegionsExe
+    if ($LASTEXITCODE -ne 0) { throw "Display region native compilation failed." }
+    & $taskRegionsExe
+    if ($LASTEXITCODE -ne 0) { throw "Display region native tests failed." }
 } finally {
     Pop-Location
 }

@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -90,21 +89,15 @@ int main() {
   assert(cache.computedFrames() == FRAME_COUNT);
   assert(reference.extract(snapshot.data(), SAMPLE_COUNT, 0, expected.data(), expected.size())); equal(expected.data(), actual.data());
 
-  // Host timings compare actual implementations; they are not ESP32 estimates.
+  // Frame-count regression: overlap reuse must compute only entering rows.
   constexpr size_t jobs = 40;
-  auto start = std::chrono::steady_clock::now();
-  for (size_t j = 0; j < jobs; ++j) assert(reference.extract(stream.data() + j * 10 * FRAME_STEP, SAMPLE_COUNT, 0, expected.data(), expected.size()));
-  const auto fullTime = std::chrono::steady_clock::now() - start;
-  cache.reset(); size_t computed = 0; start = std::chrono::steady_clock::now();
+  for (size_t j = 0; j < jobs; ++j)
+    assert(reference.extract(stream.data() + j * 10 * FRAME_STEP, SAMPLE_COUNT, 0, expected.data(), expected.size()));
+  cache.reset(); size_t computed = 0;
   for (size_t j = 0; j < jobs; ++j) {
     assert(cache.extract(stream.data() + j * 10 * FRAME_STEP, SAMPLE_COUNT, j * 10 * FRAME_STEP, actual.data(), actual.size()));
     computed += cache.computedFrames();
   }
-  const auto cacheTime = std::chrono::steady_clock::now() - start;
   equal(expected.data(), actual.data()); assert(computed == FRAME_COUNT + (jobs - 1) * 10);
-  std::cout << "PASS: bit-exact cached/full features, fixed-grid snapshots with irregular capture chunks, wrapping, overload/gaps, recording/error resets, and invalid inputs.\n";
-  std::cout << "HOST_ONLY full_us=" << std::chrono::duration_cast<std::chrono::microseconds>(fullTime).count()
-            << " cached_us=" << std::chrono::duration_cast<std::chrono::microseconds>(cacheTime).count()
-            << " full_frames=" << jobs * FRAME_COUNT << " cached_frames=" << computed
-            << " extractor_bytes=" << sizeof(WindowFeatureCache) << " ring_bytes=" << sizeof(storage) << "\n";
+  std::cout << "PASS: bit-exact cached/full features, fixed-grid snapshots with irregular capture chunks, wrapping, overload/gaps, recording/error resets, invalid inputs, and frame reuse counts.\n";
 }

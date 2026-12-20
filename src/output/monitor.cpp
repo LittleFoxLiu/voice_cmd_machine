@@ -10,7 +10,7 @@ constexpr uint8_t DISPLAY_SCL_PIN = 4;
 constexpr uint8_t DISPLAY_WIDTH = MONITOR_WIDTH;
 constexpr uint8_t DISPLAY_HEIGHT = MONITOR_HEIGHT;
 constexpr uint8_t DISPLAY_ROTATION = 0x02;  // Rotate all drawing by 180 degrees.
-constexpr uint32_t DISPLAY_I2C_FREQUENCY = 100000;
+constexpr uint32_t DISPLAY_I2C_FREQUENCY = DisplayConfig::I2C_FREQUENCY;
 constexpr uint8_t DISPLAY_I2C_ADDRESS = 0x3C;
 constexpr uint8_t DISPLAY_COMMAND_CONTROL = 0x00;  // Following bytes are OLED commands.
 constexpr uint8_t DISPLAY_DATA_CONTROL = 0x40;     // Following bytes are pixel data.
@@ -68,6 +68,11 @@ bool initializeDisplay() {
 Adafruit_GFX *getDisplayGraphics() {
   return displayReady ? &display : nullptr;
 }
+
+const uint8_t *getDisplayBuffer() {
+  return displayReady ? display.getBuffer() : nullptr;
+}
+
 
 bool sendDisplayCommands(const uint8_t *commands, size_t count) {
   if (!displayReady || commands == nullptr || count == 0 ||

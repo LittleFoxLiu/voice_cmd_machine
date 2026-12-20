@@ -7,3 +7,6 @@
 
 __pycache__/
 *.pyc
+
+# PlatformIO serial monitor captures.
+/logs/

@@ -5,7 +5,8 @@
 
 // Reset scheduling state without accessing hardware.
 void initializeDisplayControl();
-// Queue the current graphics buffer: hide, transfer in chunks, then show.
+// Queue the current graphics buffer. Hide the display, upload the bounded
+// old/new content region in short steps, then show the completed frame.
 // True means accepted, not already transmitted. A new request replaces the old
 // one. Draw and request on the main loop, never from the inference worker.
 bool requestDisplayFrame();

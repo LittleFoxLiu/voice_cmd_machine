@@ -1,11 +1,13 @@
 # Retained branches
 
-Current detail64 update: the checkout stays on `feature/voice-integer-fft`, but
-its working configuration uses the adopted model's float32 frontend with 64 Mel
-bands. The former 624 ms integer timing cap is disabled. The branch descriptions
-and timing evidence below record the pre-detail64 variants; no new timing or
-hardware validation was performed for this update. The previous model/settings
-remain in Git history.
+Current working configuration: `feature/voice-integer-fft` now selects integer
+FFT (`VOICE_FIXED_FFT=1`) with the current 64-band detail64 model after reference
+compatibility checks. The trainer/model remain unchanged; float comparisons use
+`VOICE_FIXED_FFT=0`. Window stride is 20 ms and the old 624 ms cap remains disabled.
+Integer64 and the selected OLED defaults have now been built/uploaded and measured.
+See [the OLED results](OLED_PERFORMANCE.md) for current evidence and limits.
+[Compatibility evidence](../../voice_recog/artifacts/diagnostics/integer64_20261218_210355/REPORT.md)
+is distinct from the historical 20-band branch timing results below.
 
 There are four local branches in each repository. `main` contains the selected
 integer FFT version. Continue development with `feature/voice-integer-fft`

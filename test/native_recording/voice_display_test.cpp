@@ -28,6 +28,7 @@ void digitalWrite(uint8_t pin, uint8_t level) {
   assert(pin == 8); ++pinWrites; ledOn = level == LOW;
 }
 Adafruit_GFX *getDisplayGraphics() { return screenReady ? &screen : nullptr; }
+const uint8_t *getDisplayBuffer() { return nullptr; }  // This legacy test mocks text, not RAM.
 bool sendDisplayCommands(const uint8_t *data, size_t count) {
   ++hardwareCalls;
   if (failedModesRemaining > 0) { --failedModesRemaining; return false; }

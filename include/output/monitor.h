@@ -3,6 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "output/display_config.h"
+
 class Adafruit_GFX;
 
 constexpr int16_t MONITOR_WIDTH = 128;
@@ -15,6 +17,8 @@ constexpr size_t MONITOR_TRANSFER_BYTES = 0x10;
 bool initializeDisplay();
 // The initialized graphics buffer; nullptr means initialization failed.
 Adafruit_GFX *getDisplayGraphics();
+// Read-only physical page buffer for the display controller's region scan.
+const uint8_t *getDisplayBuffer();
 
 // Low-level transport: one attempt, no retry loops or whole-frame uploads.
 // The display controller owns retries and the flow controller schedules steps.
