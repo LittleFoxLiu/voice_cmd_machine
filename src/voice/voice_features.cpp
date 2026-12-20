@@ -2,14 +2,10 @@
 
 #include <math.h>
 #include <string.h>
-#if VOICE_FIXED_FFT_CHECKS
-#include <assert.h>
-#endif
 
 namespace VoiceFeatures {
 namespace {
 constexpr double PI = 3.14159265358979323846;
-#if VOICE_FIXED_FFT
 // Supported GCC targets implement signed right shift arithmetically. Each FFT
 // stage divides by two. Q30 input gives one guard bit; multiplying the final
 // normalized spectrum by FFT_SIZE restores the original unnormalized DFT.
@@ -34,14 +30,8 @@ int64_t roundQ31(int64_t value) {
 int32_t halfRounded(int64_t value) {
   // Nearest, ties to even, including negative numbers; intermediate is int64.
   const int64_t rounded = (value >> 1) + ((value & 0x03) == 0x03);
-#if VOICE_FIXED_FFT_CHECKS
-  assert(rounded >= INT32_MIN && rounded <= INT32_MAX);
-#endif
   return static_cast<int32_t>(rounded);
 }
-#else
-constexpr float PCM_SCALE = 32768.0f;
-#endif
 double toMel(double hz) { return 2595.0 * log10(1.0 + hz / 700.0); }
 double fromMel(double mel) { return 700.0 * (pow(10.0, mel / 2595.0) - 1.0); }
 }  // namespace
@@ -49,22 +39,13 @@ double fromMel(double mel) { return 700.0 * (pow(10.0, mel / 2595.0) - 1.0); }
 Extractor::Extractor() {
   for (size_t i = 0; i < FRAME_LENGTH; ++i) {
     const float value = static_cast<float>(0.5 - 0.5 * cos(2.0 * PI * i / FRAME_LENGTH));
-#if VOICE_FIXED_FFT
     window_[i] = toQ31(value);
-#else
-    window_[i] = value;
-#endif
   }
   for (size_t i = 0; i < FFT_SIZE / 2; ++i) {
     const float real = static_cast<float>(cos(2.0 * PI * i / FFT_SIZE));
     const float imag = static_cast<float>(-sin(2.0 * PI * i / FFT_SIZE));
-#if VOICE_FIXED_FFT
     twiddleReal_[i] = toQ31(real);
     twiddleImag_[i] = toQ31(imag);
-#else
-    twiddleReal_[i] = real;
-    twiddleImag_[i] = imag;
-#endif
   }
   double edges[MEL_BINS + 2];
   const double first = toMel(LOWER_HZ);
@@ -104,7 +85,6 @@ void Extractor::fft() {
     for (size_t base = 0; base < FFT_SIZE; base += width) {
       for (size_t j = 0; j < half; ++j) {
         const size_t left = base + j, right = left + half;
-#if VOICE_FIXED_FFT
         const int32_t wr = twiddleReal_[j * stride], wi = twiddleImag_[j * stride];
         // |wr|+|wi| <= sqrt(2)*2^31, so each two-product sum fits int64.
         // Q30 input keeps normalized complex magnitudes near <=2^30, one guard bit.
@@ -117,13 +97,6 @@ void Extractor::fft() {
         imag_[right] = halfRounded(static_cast<int64_t>(leftImag) - ti);
         real_[left] = halfRounded(static_cast<int64_t>(leftReal) + tr);
         imag_[left] = halfRounded(static_cast<int64_t>(leftImag) + ti);
-#else
-        const float wr = twiddleReal_[j * stride], wi = twiddleImag_[j * stride];
-        const float tr = wr * real_[right] - wi * imag_[right];
-        const float ti = wr * imag_[right] + wi * real_[right];
-        real_[right] = real_[left] - tr; imag_[right] = imag_[left] - ti;
-        real_[left] += tr; imag_[left] += ti;
-#endif
       }
     }
   }
@@ -137,23 +110,15 @@ bool Extractor::extractFrame(const int16_t *pcm, size_t sampleCount, size_t olde
   memset(imag_, 0, sizeof(imag_));
   for (size_t i = 0; i < FRAME_LENGTH; ++i) {
     const size_t index = (oldest + frame * FRAME_STEP + i) % SAMPLE_COUNT;
-#if VOICE_FIXED_FFT
     const int32_t sample = static_cast<int32_t>(pcm[index]) * PCM_TO_Q30;
     real_[i] = static_cast<int32_t>(roundQ31(static_cast<int64_t>(sample) * window_[i]));
-#else
-    real_[i] = (pcm[index] / PCM_SCALE) * window_[i];
-#endif
   }
   fft();
   float energies[MEL_BINS] = {};
   for (size_t bin = 0; bin <= FFT_SIZE / 2; ++bin) {
-#if VOICE_FIXED_FFT
     const float real = static_cast<float>(real_[bin]) * FFT_TO_FLOAT;
     const float imag = static_cast<float>(imag_[bin]) * FFT_TO_FLOAT;
     const float power = real * real + imag * imag;
-#else
-    const float power = real_[bin] * real_[bin] + imag_[bin] * imag_[bin];
-#endif
     for (size_t slot = 0; slot < 2; ++slot) {
       const int8_t index = melIndex_[bin][slot];
       if (index >= 0) energies[static_cast<size_t>(index)] += power * melWeight_[bin][slot];

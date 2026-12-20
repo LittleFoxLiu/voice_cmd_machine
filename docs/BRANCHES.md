@@ -1,71 +1,47 @@
 # Retained branches
 
-Current working configuration: `feature/voice-integer-fft` now selects integer
-FFT (`VOICE_FIXED_FFT=1`) with the current 64-band detail64 model after reference
-compatibility checks. The trainer/model remain unchanged; float comparisons use
-`VOICE_FIXED_FFT=0`. Window stride is 20 ms and the old 624 ms cap remains disabled.
-Integer64 and the selected OLED defaults have now been built/uploaded and measured.
-See [the OLED results](OLED_PERFORMANCE.md) for current evidence and limits.
-[Compatibility evidence](../../voice_recog/artifacts/diagnostics/integer64_20261218_210355/REPORT.md)
-is distinct from the historical 20-band branch timing results below.
-
-There are four local branches in each repository. `main` contains the selected
-integer FFT version. Continue development with `feature/voice-integer-fft`
-checked out; `main` and that feature branch point to the same version at this
-handoff. Later feature commits do not automatically move `main`.
+As of 2026-12-20, each project has three local branches:
 
 | Branch | Purpose |
 |---|---|
-| `main` | Saved selected integer FFT version, including the optimized processing and 624 ms stale-result cutoff. |
-| `feature/voice-integer-fft` | Selected design: integer FFT, overlapping feature cache, one recognition job, 100 ms window stride; reject results older than 624 ms. |
-| `feature/voice-floating-fft` | Same scheduler, cache, window stride and compatibility fixes; original floating-point FFT selected. Its stale-age limit stays disabled because integer timings do not apply to it. |
-| `backup/voice-latency-20261213` | Exact pre-experiment source snapshot from December 13, 2026. |
+| `main` | Integrated current integer64 application/training workflow. |
+| `feature/voice-integer-fft` | Active development branch; selected checkout. |
+| `backup/integer-fft-20261220` | Fresh snapshot of the integrated current code, replacing the old backup. |
 
-In `voice_recog`, both feature branches intentionally contain identical model
-training/export tools. FFT selection and stale-result enforcement belong only
-to the corresponding firmware branch. All smoke-workflow and Dense-quantization
-compatibility fixes are preserved in both feature versions.
+The three branches point to the same final consolidation commit in each project.
+Future development on the feature branch does not automatically update the other
+branches. No remote branches were deleted or pushed.
 
-## Integer stale-result limit
+## Current configuration
 
-`include/voice/voice_model_config.h` sets `VOICE_RESULT_MAX_AGE_MS` to `0x0270`
-(624 ms). Existing enforcement in `src/voice/voice_model.cpp` discards a result
-when its age is greater than that limit, before confirmation or command dispatch.
-The age runs from the end of the captured audio window to main-loop consumption;
-it includes scheduling and alignment lag, and is not the length of the utterance.
+Firmware contains only the integer FFT backend, 64 Mel bands, a one-second
+16 kHz PCM16 window and a configured 20 ms window stride. One recognition worker,
+latest-window scheduling and aligned overlapping-feature reuse remain in place.
+The stride is a request interval, not the measured processing rate. The old
+624 ms stale-result cutoff remains disabled. Confirmation requires two matching
+qualifying results except that confidence strictly above 0.90 needs only one.
 
-The complete successful BENCH rows in the `fixed_cache_100ms` and
-`preferred_corrected_golden` logs both have maximum age **520 ms**. This includes
-the 49-row cold calculation following recording, not just the 99 ms maximum
-in the steady-state corrected-model stress interval. The requested factor gives
-**520 x 1.2 = 624 ms**. Existing recording/error epoch invalidation is preserved.
-A larger or different trained model may need a new measurement and cutoff.
+The detail64 model and metadata remain unchanged (SHA256
+`54694083e18f22a4511786db7c4f29272fb11d3b4daf0b78040d33d4d7bbc247`).
+The training float32 radix-2 reference remains: it defines the model frontend and
+is not a second firmware FFT backend. Integer/reference compatibility checks
+remain separate host tools. The manual voice `test` command is retained.
 
-The floating-point alternative uses `VOICE_FIXED_FFT=0` and retains a disabled
-age cap (`VOICE_RESULT_MAX_AGE_MS=0`) instead of applying the integer model's
-624 ms cutoff to a backend previously measured around two seconds.
+## Recovery and historical experiments
 
-## Preservation and historical reports
+The old local float FFT branches and `backup/voice-latency-20261213` were removed.
+Before consolidation, both repositories' complete refs and existing stashes were
+saved in verified Git bundles, with working-source ZIP snapshots and a ref/hash
+manifest. They are under:
 
-The former local `main`, `experiment/*` and `feature/voice-low-latency` names were
-consolidated. Their complete pre-cleanup histories are preserved in verified
-Git bundles, including every removed branch tip:
+`voice_recog/artifacts/diagnostics/branch_consolidation_20261220_162957/`
 
-- Firmware: `.pio/latency/branch-consolidation-20261214/research-before-consolidation.bundle`
-- Model tools: `artifacts/latency_experiments/20261213/branch-consolidation-20261214/research-before-consolidation.bundle`
+Use `voice_cmd_machine-before.bundle` or `voice_recog-before.bundle` for their
+respective histories. `before.json` records the old branch tips. Historical
+experiment worktrees remain detached and were also bundled; their ignored local
+artifacts were preserved. Older reports describe their original configurations,
+including 20 Mel bands, float FFT, 100 ms stride or the former 624 ms age limit;
+those are not the current settings.
 
-Each archive folder includes `before.json` with the old branch-to-commit map.
-The original duplicate `main` refs were removed during the three-branch cleanup,
-then restored at the optimized integer version at the user's request. Backup
-refs still point to their exact original commits (firmware `1fe3c79`, model tools
-`c638d66`). Existing remote
-refs were not changed or pushed. Old experiment worktrees were left intact at
-detached commits, preserving ignored local test artifacts without extra branches.
-
-Existing experiment reports describe the historical measurements and build
-settings; removed branch names in those reports refer to the archived snapshots.
-The floating branch shares the optimal non-FFT code but has not been separately
-benchmarked with that exact final combination. The 624 ms integer cap is a new
-configuration derived from the recorded measurements. This consolidation did
-not compile or upload firmware. Previously uploaded firmware is unchanged until
-the newly selected branch is built and uploaded.
+This consolidation performed source review only. It did not compile, upload,
+install a model, retrain, or change the image already running on the ESP.

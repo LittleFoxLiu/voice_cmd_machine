@@ -4,13 +4,14 @@ PlatformIO/Arduino firmware for the Adafruit QT Py ESP32-C3 with an INMP441 I2S 
 
 ## Retained branches
 
-The checkout remains **`feature/voice-integer-fft`** and now selects
-**integer FFT with 64 Mel bands** (`VOICE_FIXED_FFT=1`). The existing float-trained
-detail64 model is retained after a numerical/prediction reference comparison.
-The float backend remains selectable with `VOICE_FIXED_FFT=0`. No branches were
-switched. The subsequent OLED experiment compiled and uploaded integer64;
-see [the display test results](docs/OLED_PERFORMANCE.md) for the measured scope.
-See [branch history](docs/BRANCHES.md) for the older variants.
+The checkout remains **`feature/voice-integer-fft`**. Firmware now contains only
+**integer FFT with 64 Mel bands**; the alternate floating-point FFT backend was
+removed. `main` contains the integrated current code, and
+`backup/integer-fft-20261220` is the fresh backup. These are the three local
+branches. The existing float-trained detail64 model and training reference stay
+unchanged. See [branch history and recovery archives](docs/BRANCHES.md) and
+[the earlier display measurements](docs/OLED_PERFORMANCE.md). This consolidation
+did not compile or upload firmware.
 
 ## Adopted detail64 model
 

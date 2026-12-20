@@ -439,7 +439,7 @@ void voice_model_report_status() {
                 static_cast<unsigned long>(interpreter ? interpreter->arena_used_bytes() : 0),
                 static_cast<unsigned long>(Config::INFERENCE_STEP_SAMPLES), Config::RESULT_MAX_AGE_MS,
                 static_cast<unsigned>(Features::MEL_BINS), static_cast<unsigned>(Features::FEATURE_COUNT),
-                static_cast<unsigned>(VOICE_FIXED_FFT),
+                static_cast<unsigned>(VoiceFeatures::USES_INTEGER_FFT),
                 static_cast<unsigned long>(getCpuFrequencyMhz()),
                 static_cast<unsigned long>(ESP.getFreeHeap()),
                 static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));

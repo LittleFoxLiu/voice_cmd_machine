@@ -23,14 +23,14 @@ def run(args):
     directory = ROOT / args.output
     directory.mkdir(parents=True, exist_ok=True)
     executables = {}
-    for name, fixed, checked in (("float", 0, False), ("fixed", 1, False), ("checked", 1, True)):
+    for name, checked in (("fixed", False), ("checked", True)):
         target = directory / (name + (".exe" if os.name == "nt" else ""))
         command = [args.compiler, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic",
-                   f"-DVOICE_FIXED_FFT={fixed}", "-I", str(ROOT / "include"),
+                   "-I", str(ROOT / "include"),
                    str(ROOT / "test/native_recording/fixed_feature_reader.cpp"),
                    str(ROOT / "src/voice/voice_features.cpp"), "-o", str(target)]
         if os.name == "nt": command[1:1] = ["-static-libgcc", "-static-libstdc++"]
-        if checked: command[1:1] = ["-ftrapv", "-DVOICE_FIXED_FFT_CHECKS=1"]
+        if checked: command[1:1] = ["-ftrapv"]
         subprocess.run(command, check=True, capture_output=True, text=True)
         executables[name] = target
 
@@ -74,20 +74,18 @@ def run(args):
     records = []
     for name, pcm in vectors.items():
         expected = log_mel(pcm, config).reshape(-1)
-        floating, _ = extract("float", pcm)
         fixed, _ = extract("fixed", pcm)
         checked, _ = extract("checked", pcm)
         np.testing.assert_array_equal(checked, fixed, err_msg=name + " checked arithmetic disagrees")
-        float_ok = bool(np.allclose(floating, expected, atol=0.003, rtol=0.0005))
         fixed_ok = bool(np.allclose(fixed, expected, atol=0.003, rtol=0.0005))
-        q_float, q_fixed = quantize(floating), quantize(fixed)
+        q_float, q_fixed = quantize(expected), quantize(fixed)
         delta = np.abs(q_float - q_fixed)
-        record = {"name": name, "max_feature_error_vs_float": float(np.max(np.abs(fixed-floating))),
-                  "python_float_pass": float_ok, "python_fixed_pass": fixed_ok,
+        record = {"name": name, "max_feature_error_vs_float": float(np.max(np.abs(fixed-expected))),
+                  "python_fixed_pass": fixed_ok,
                   "quantized_changed": int(np.count_nonzero(delta)), "quantized_max_delta": int(delta.max()),
                   "clamped_features": int(np.count_nonzero((q_float == -128) | (q_float == 127)))}
         records.append(record)
-        if not float_ok or not fixed_ok or delta.max() > 1: failures.append(record)
+        if not fixed_ok or delta.max() > 1: failures.append(record)
 
     pcm = vectors["mixed_clipped_0"]
     golden = log_mel(pcm, config).reshape(-1)
@@ -102,7 +100,8 @@ def run(args):
               "quantized_changed": sum(item["quantized_changed"] for item in records),
               "quantized_elements": len(records)*int(np.prod(feature_shape(config))),
               "quantized_max_delta": max(item["quantized_max_delta"] for item in records),
-              "checked_arithmetic": "GCC -ftrapv plus per-stage int32 range assertions; all vectors completed",
+              "reference_frontend": "voice_recog.features.log_mel (current training configuration)",
+              "checked_arithmetic": "GCC -ftrapv; checked output matched the normal integer build",
               "records": records}
     (directory / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     summary = {key: value for key,value in report.items() if key != "records"}

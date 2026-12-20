@@ -16,6 +16,6 @@ int main(int argc, char **argv) {
   std::ofstream output(argv[2], std::ios::binary);
   output.write(reinterpret_cast<const char *>(features.data()), sizeof(features));
   if (!output) return 5;
-  std::cout << "{\"fixed\":" << VOICE_FIXED_FFT
+  std::cout << "{\"fixed\":" << VoiceFeatures::USES_INTEGER_FFT
             << ",\"extractor_bytes\":" << sizeof(extractor) << "}\n";
 }

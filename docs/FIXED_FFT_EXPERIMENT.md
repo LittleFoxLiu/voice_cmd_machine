@@ -1,5 +1,10 @@
 # Integer FFT hot-path experiment
 
+> Historical experiment: its branch names, compile switches and timings describe
+> the earlier test build. Current firmware is integer-only with 64 Mel bands;
+> see [current branches](BRANCHES.md). Do not restore temporary benchmark code
+> to `main` when reproducing this experiment.
+
 > Historical report. Benchmark programs/build flags described below were removed
 > from the active project on 2026-12-20. Reproduction requires the
 > [pre-cleanup source archive](../../voice_recog/artifacts/diagnostics/benchmark_cleanup_20261220_161744/source_before_cleanup.zip).
