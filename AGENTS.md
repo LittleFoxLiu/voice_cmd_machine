@@ -16,9 +16,12 @@ in their own classified directories and files.
 
 ## Current detail64 model contract
 
-- The checkout remains `feature/voice-integer-fft`. The user explicitly selected
-  `VOICE_FIXED_FFT=1` with the current 64-band detail64 model. Keep this default;
-  `VOICE_FIXED_FFT=0` remains available for float32 frontend comparisons.
+- The checkout remains `feature/voice-integer-fft`. Firmware now contains only
+  the integer FFT backend with the current 64-band detail64 model; do not restore
+  the alternate float FFT backend or the removed compile-time selector.
+- `main` integrates the selected current code and `backup/integer-fft-20261220`
+  is its fresh baseline snapshot. Old local float/backup branches were archived
+  and removed on 2026-12-20; see `docs/BRANCHES.md` for recovery bundles.
 - The trainer remains float32 radix-2; integer FFT is an approximation. The
   2026-12-18 reference comparison covered 115 synthetic signals, 140 held-out
   clips, and 1,111 rolling windows: input differences were at most one int8 level,
@@ -111,6 +114,30 @@ or add a generic input manager that merges independent adapters.
   authorized scope does not require a separate approval request.
 - Follow nearby naming/comment styles. Use named hardware/protocol constants
   and hexadecimal notation consistent with the surrounding code.
+
+## Agent self-testing and experiment branches
+
+- Keep agent-created self-tests separate from the main application. Prefer
+  isolated host tests, mocks, diagnostic scripts and saved artifacts instead of
+  putting test logic in firmware modules or the normal runtime call flow.
+- Before adding temporary self-test code or running an experiment that requires
+  application/firmware instrumentation, create a dedicated `test/...` or
+  `experiment/...` Git branch from the current development version. Commit the
+  test setup and a concise procedure/results record there so the work can be
+  reproduced. Store large/raw artifacts under the established diagnostics path.
+- If on-device test code is necessary, keep its commands, build environments,
+  fixtures, benchmark counters and test-only configuration on that test branch.
+  Do not retain or merge temporary self-test code into `main`. Integrate only
+  the resulting production changes, after removing temporary instrumentation.
+- Existing isolated host regression tests may stay in `test/`, `tests/` and
+  `scripts/`; they must not be compiled into or called by the normal firmware.
+  The explicitly requested manual voice `test` command is a retained application
+  feature, not temporary agent instrumentation. Do not remove it under this rule.
+- Preserve the user's current code before experiments. Do not use the baseline
+  backup branch for test development or overwrite it with experimental changes.
+- This policy does not authorize automatic compilation, model installation,
+  retraining or firmware upload. Follow the user's validation instructions and
+  report exactly which checks were actually performed.
 
 ## Call flow and scheduling contracts
 
