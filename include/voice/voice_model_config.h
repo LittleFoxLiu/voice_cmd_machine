@@ -14,10 +14,15 @@ namespace VoiceModelConfig {
 constexpr size_t MAX_TENSOR_ARENA_BYTES = 0x25800;  // 150 KiB hard limit.
 constexpr size_t INFERENCE_STEP_SAMPLES = VOICE_INFERENCE_STEP_SAMPLES; // Window stride: 20 ms.
 constexpr uint32_t WORKER_STACK_BYTES = 0x2000;   // 8 KiB.
+// Event-F1 calibration for the installed detail64 model; metadata stays unchanged.
+constexpr float MIN_CONFIDENCE = 0.37890625f;
 constexpr float MIN_MARGIN = 0.15f;
 constexpr uint8_t CONFIRMATIONS = 0x02;
 // Strictly higher confidence can dispatch on the first qualifying result.
-constexpr float SINGLE_RESULT_CONFIDENCE = 0.90f;
+constexpr float SINGLE_RESULT_CONFIDENCE = 0.8046875f;
+constexpr uint32_t COMMAND_BLOCK_MS = 0x00FA;  // 250 ms after an accepted dispatch.
+static_assert(MIN_CONFIDENCE > 0 && MIN_CONFIDENCE <= SINGLE_RESULT_CONFIDENCE &&
+              SINGLE_RESULT_CONFIDENCE <= 1, "Invalid calibrated voice thresholds.");
 constexpr unsigned long RESULT_MAX_AGE_MS = VOICE_RESULT_MAX_AGE_MS; // Zero disables age rejection.
 constexpr unsigned long LOG_INTERVAL_MS = 0x03E8;
 }

@@ -4,6 +4,8 @@
 
 #include "control/commands.h"
 #include "voice/generated/voice_model_data.h"
+#include "voice/voice_model_config.h"
+#include <cstdio>
 
 RecordingMockSerial Serial;
 namespace VoiceModelData {
@@ -35,7 +37,14 @@ int main() {
   publish("temperature,23.5");
   tick();
   assert(output().find("LOG,4,VLOG,") != std::string::npos);
-  assert(output().find("single_above=0.900000") != std::string::npos);
+  char setting[64];
+  std::snprintf(setting, sizeof(setting), "single_above=%.6f", VoiceModelConfig::SINGLE_RESULT_CONFIDENCE);
+  assert(output().find(setting) != std::string::npos);
+  std::snprintf(setting, sizeof(setting), "confidence=%.6f", VoiceModelConfig::MIN_CONFIDENCE);
+  assert(output().find(setting) != std::string::npos);
+  std::snprintf(setting, sizeof(setting), "block_ms=%lu", static_cast<unsigned long>(VoiceModelConfig::COMMAND_BLOCK_MS));
+  assert(output().find(setting) != std::string::npos);
+  assert(output().find("rearm=reject") != std::string::npos);
   assert(output().find(",1,accepted,") != std::string::npos);
   assert(output().find("LOG,5,temperature,23.5") != std::string::npos);
   // The output backend copies caller-owned information immediately.

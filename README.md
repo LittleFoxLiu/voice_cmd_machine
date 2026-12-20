@@ -7,8 +7,8 @@ PlatformIO/Arduino firmware for the Adafruit QT Py ESP32-C3 with an INMP441 I2S 
 The checkout remains **`feature/voice-integer-fft`**. Firmware now contains only
 **integer FFT with 64 Mel bands**; the alternate floating-point FFT backend was
 removed. `main` contains the integrated current code, and
-`backup/integer-fft-20261220` is the fresh backup. These are the three local
-branches. The existing float-trained detail64 model and training reference stay
+`backup/integer-fft-20261220` is the fresh backup. These are the three normal
+branches; dedicated experiment branches retain isolated testing records. The existing float-trained detail64 model and training reference stay
 unchanged. See [branch history and recovery archives](docs/BRANCHES.md) and
 [the earlier display measurements](docs/OLED_PERFORMANCE.md). This consolidation
 did not compile or upload firmware.
@@ -63,7 +63,7 @@ The performance reports below describe older models and remain historical.
 - A trained TFLite Micro model handles voice recognition; loudness detection only manages the quiet display timeout. **Accepted voice phrases only print text on the OLED. They never invoke LED commands**, including the phrases "light on" and "light off".
 - Serial LED commands remain explicit manual commands. Voice display is a separate Display-target handler.
 - Dataset capture uses the same LED command handler: `on` during capture, then `off` when the 16,000 samples are complete or capture fails/is cancelled. Manual `on` stays steadily lit. The recorder leaves the LED off after capture; USB transfer happens afterward.
-- Live recognition requires two consecutive matching predictions that pass confidence/margin checks before displaying a command. Same-label suppression still applies. There is no global command cooldown: a different command may dispatch as soon as its two matching predictions pass the remaining checks.
+- Live recognition uses B=37.890625%, A=80.46875% and margin >=0.15: two consecutive matching qualifying results are required through A, or one strictly above A. Every accepted command starts a 250 ms global block; blocked results do not accumulate confirmations. Same-label suppression rearms on a reject label. See [calibration and tradeoffs](docs/VOICE_ACCEPTANCE.md).
 - Accepted recognition uses `executeCommand(prediction.command, prediction.label)`. The registered `voice` callback receives the label, resets quiet tracking, and queues OLED text through the existing argument-taking handler API.
 - No audio is sent anywhere during normal recognition. Explicit serial `record label [number]` requests capture one second from the board microphone for USB dataset collection.
 - The adopted real-data detail64 model is installed in the firmware source. Its 92.9% desktop test result does not establish ESP32 accuracy or timing.
@@ -271,14 +271,16 @@ independent `Log` target. No prediction-polling observer was added.
 
 Detailed voice rows include labels, confidence/margin, confirmation counts, the
 blocking gate, audio-window end/age, feature/inference time, newly computed rows,
-duplicate state and capture epoch. Current cooldown values remain zero. An
+duplicate state and capture epoch. `cooldown_ms` reports remaining block time
+before that result; `cooldown` identifies blocked mapped predictions. An
 accepted result means command dispatch, not optical display completion. Failed,
 stale or invalidated jobs may only appear in existing rate-limited error text.
 Reject-label results remain suppressed outside an enabled trace.
 
-Live recognition still needs two matching qualifying results unless confidence
-is strictly above 90%; margin, command mapping and duplicate checks remain in
-force. File capture does not change those rules. Do not use `test` or dataset
+Live recognition needs two matching qualifying results from B=37.890625% through
+A=80.46875%, or one strictly above A. Margin >=0.15, mapping, duplicate and the
+250 ms global block checks apply. VLOG_CONFIG reports the effective runtime
+thresholds rather than the original exported 0.8 threshold. File capture does not change those rules. Do not use `test` or dataset
 recording when diagnosing the normal live path, as they intentionally pause it.
 
 Files contain received serial text, including `LOG_BEGIN`/`LOG`/`LOG_END` records;

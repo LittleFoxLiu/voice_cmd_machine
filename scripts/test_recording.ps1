@@ -46,6 +46,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Voice log command native compilation failed." }
     & $taskVoiceLogExe
     if ($LASTEXITCODE -ne 0) { throw "Voice log command native tests failed." }
+    $taskAcceptanceExe = Join-Path $taskOut "voice_acceptance_test.exe"
+    & $Compiler @taskFlags test/native_recording/voice_acceptance_test.cpp src/voice/voice_acceptance.cpp -o $taskAcceptanceExe
+    if ($LASTEXITCODE -ne 0) { throw "Voice acceptance native compilation failed." }
+    & $taskAcceptanceExe
+    if ($LASTEXITCODE -ne 0) { throw "Voice acceptance native tests failed." }
     $taskRegionsExe = Join-Path $taskOut "display_regions_test.exe"
     & $Compiler @taskFlags test/native_recording/display_regions_test.cpp src/output/display_control.cpp -o $taskRegionsExe
     if ($LASTEXITCODE -ne 0) { throw "Display region native compilation failed." }

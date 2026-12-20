@@ -20,6 +20,7 @@
 #include "voice/voice_feature_cache.h"
 #include "voice/voice_window.h"
 #include "voice/voice_model_config.h"
+#include "voice/voice_acceptance.h"
 #include "voice/voice_model_validation.h"
 
 namespace {
@@ -61,8 +62,7 @@ VoicePrediction publicPrediction = {};
 bool publicReady = false;
 Features::AlignedPcmWindow audioWindow;
 uint64_t scheduledEnd = 0, jobWindowStart = 0;
-int candidate = -1, lastDispatched = -1;
-uint8_t confirmations = 0;
+VoiceRecognition::AcceptanceFilter acceptance;
 unsigned long lastLogAt = 0;
 
 bool matchesFeatureContract() {
@@ -95,8 +95,7 @@ bool failInitialization(const char *message) {
 void resetCapture() {
   audioWindow.reset(ring);
   scheduledEnd = 0;
-  candidate = lastDispatched = -1;
-  confirmations = 0;
+  acceptance.reset();
   publicReady = false;
   portENTER_CRITICAL(&resultLock);
   ++captureEpoch;
@@ -297,7 +296,7 @@ void voice_model_poll() {
   const unsigned long now = millis();
   if (!ready || epoch != captureEpoch) return;
   if (Config::RESULT_MAX_AGE_MS > 0 && now - at > Config::RESULT_MAX_AGE_MS) {
-    candidate = lastDispatched = -1; confirmations = 0;
+    acceptance.reset();
     if (now - lastLogAt >= Config::LOG_INTERVAL_MS) {
       Serial.printf("Voice: discarded stale inference (%lu ms since the audio window).\n", now - at);
       lastLogAt = now;
@@ -305,7 +304,7 @@ void voice_model_poll() {
     return;
   }
   if (!ok) {
-    confirmations = 0; candidate = -1;
+    acceptance.clearConfirmation();
     if (now - lastLogAt >= Config::LOG_INTERVAL_MS) {
       Serial.println("Voice: feature extraction or TFLM inference failed."); lastLogAt = now;
     }
@@ -314,41 +313,24 @@ void voice_model_poll() {
   int index = -1;
   for (size_t i = 0; i < Data::label_count; ++i)
     if (prediction.label == Data::labels[i]) { index = static_cast<int>(i); break; }
-  const bool confident = prediction.confidence >= Data::confidence_threshold &&
-                         prediction.margin >= Config::MIN_MARGIN;
-  if (confident) {
-    if (candidate == index) {
-      if (confirmations < Config::CONFIRMATIONS) ++confirmations;
-    } else { candidate = index; confirmations = 1; }
-  } else { candidate = -1; confirmations = 0; lastDispatched = -1; }
-  // Keep the actual count for diagnostics; high confidence bypasses only the
-  // second-confirmation requirement, not confidence/margin or dispatch guards.
-  const bool confirmed = confirmations >= Config::CONFIRMATIONS ||
-                         prediction.confidence > Config::SINGLE_RESULT_CONFIDENCE;
   const bool hasCommand = prediction.command != nullptr && prediction.command[0] != '\0';
-  if (!hasCommand) lastDispatched = -1;
-  if (Data::is_production && confident && confirmed &&
-      hasCommand && index != lastDispatched) {
+  const VoiceRecognition::Decision decision = acceptance.process(
+      index, prediction.confidence, prediction.margin, hasCommand, Data::is_production,
+      static_cast<uint32_t>(now));
+  if (decision.accepted) {
     executeCommand(prediction.command, prediction.label);
     prediction.accepted = true;
-    lastDispatched = index;
   }
-  // Diagnostic information follows the same dispatcher as other commands.
-  // The generic log command discards it unless a log session is enabled.
-  // Retain the legacy cooldown_ms trace column; there is no time-based gate.
-  constexpr unsigned long cooldown = 0;
-  const char *reason = prediction.accepted ? "accepted" : !Data::is_production ? "nonproduction"
-      : !hasCommand ? "reject_label" : prediction.confidence < Data::confidence_threshold ? "confidence"
-      : prediction.margin < Config::MIN_MARGIN ? "margin"
-      : !confirmed ? "confirmation"
-      : index == lastDispatched ? "duplicate" : "unexplained";
+  // Decisions and diagnostics both follow the command dispatcher. The block
+  // suppresses confirmations only; microphone service and inference continue.
   char information[0xC0];
   const int length = snprintf(information, sizeof(information),
       "VLOG,%lu,%s,%.6f,%.6f,%u,%s,%lu,%lu,%lu,%lu,%lu,%lu,%u,%lu",
       static_cast<unsigned long>(now), prediction.label, prediction.confidence, prediction.margin,
-      confirmations, reason, static_cast<unsigned long>(sampleEnd), now - at,
+      static_cast<unsigned>(decision.confirmations), decision.reason, static_cast<unsigned long>(sampleEnd), now - at,
       static_cast<unsigned long>(prediction.feature_us), static_cast<unsigned long>(prediction.inference_us),
-      static_cast<unsigned long>(computedFrames), cooldown, index == lastDispatched ? 1u : 0u,
+      static_cast<unsigned long>(computedFrames), static_cast<unsigned long>(decision.blockRemainingMs),
+      decision.duplicate ? 1u : 0u,
       static_cast<unsigned long>(captureEpoch));
   if (length > 0 && static_cast<size_t>(length) < sizeof(information)) executeCommand("log", information);
   publicPrediction = prediction; publicReady = true;

@@ -83,7 +83,8 @@ in their own classified directories and files.
   command-specific drawing/behavior in `commands/`.
 - `src/voice/` contains recording and recognition processing. Keep `recording.cpp`
   directly here. `voice_features.cpp` implements the model feature contract;
-  `voice_model.cpp` manages TFLite Micro inference and prediction acceptance.
+  `voice_model.cpp` manages TFLite Micro inference and feeds the portable
+  `voice_acceptance.cpp` decision filter before dispatch.
 - `src/voice/generated/` contains exported model data and metadata. Use the model
   export/install workflow instead of hand-editing byte arrays or generated labels.
 - `include/` mirrors these responsibilities: `control/`, `input/`, `output/`,
@@ -213,16 +214,29 @@ quiet timeout -> dark command -> queued display-off mode
   may show low-confidence and reject labels; normal live filters remain in force.
   Reuse existing model buffers/worker, pause live/quiet handling during the test,
   prevent competing serial recordings, and clean up on errors/timeouts.
-- Live recognition normally requires two consecutive matching confident
-  predictions (`CONFIRMATIONS=0x02`). A prediction strictly above 0.90 confidence
-  (`SINGLE_RESULT_CONFIDENCE`) needs only one qualifying result; exactly 0.90
-  still needs two. Preserve the baseline confidence/margin, production/mapping
-  and duplicate gates for both paths. Log the actual confirmation count and
-  advertise `single_above` in the voice-log configuration. Reset on low confidence, inference
-  failure, stale results, and audio resets. Preserve command mappings, same-label
-  suppression and the separate one-shot `test` path. The user explicitly removed
-  the global one-second cooldown; do not restore a time-based command gate. Keep
-  the legacy trace `cooldown_ms` column at zero for reader compatibility.
+- Live acceptance is owned by `voice/voice_acceptance.cpp`, a portable decision
+  filter fed by `voice_model.cpp`. Runtime B is `MIN_CONFIDENCE=0.37890625` and
+  A is `SINGLE_RESULT_CONFIDENCE=0.8046875`, with margin >=0.15. Scores in [B,A]
+  need two consecutive matching qualifying results; strictly above A needs one.
+  These overrides were calibrated for the installed detail64 model; generated
+  metadata retains its original 0.8 threshold. Do not edit model bytes/metadata
+  to change acceptance. Retune when the model or actual cadence changes.
+- The user explicitly requested restoring a global post-dispatch command block
+  on 2026-12-20. Keep `COMMAND_BLOCK_MS=0x00FA` (250 ms), selected by offline event-F1
+  replay. It blocks every live command, including high-confidence results.
+  Audio/inference continue; blocked results clear pending confirmation. The first
+  command is not blocked at boot. Use uint32 elapsed time for millis wraparound.
+  Full capture/recording lifecycle resets clear the filter; inference failures
+  clear only pending confirmation, retaining duplicate/block state.
+- Weak command scores clear pending evidence but do not rearm the same accepted
+  label. An unmapped/reject label rearms same-label suppression. Preserve the
+  production/mapping gates and the separate raw one-shot `test` behavior.
+- Log actual confirmation counts and effective B/A, `block_ms`, `rearm=reject`.
+  The existing `cooldown_ms` trace column now reports remaining block time before
+  processing that result; reason `cooldown` identifies a blocked mapped result.
+  Preserve the model -> command handler -> log adapter -> output backend path.
+  See `docs/VOICE_ACCEPTANCE.md` for replay results and precision/recall tradeoffs;
+  89.02% held-out event F1 is not a fresh board-accuracy or latency claim.
 - Suppress serial prediction-result lines for unmapped/reject labels in both
   live recognition and `test`: `silence`, `noise`, and `unknown` have no command
   mapping. Keep their prediction state, acceptance rules, and OLED behavior;
@@ -266,7 +280,8 @@ quiet timeout -> dark command -> queued display-off mode
    preference by automatically compiling host tests instead.
 4. Update meaningful regression sources for behavioral changes. When validation
    is requested, `scripts/test_recording.ps1 -Compiler <path-to-g++>` compiles and
-   runs nine native groups, including display transport/regions, flow scheduling, the voice test command, and the voice logger.
+   runs ten native groups, including display transport/regions, flow scheduling,
+   the voice test command, acceptance/blocking boundaries, and the voice logger.
 5. For model/features or protocol changes, keep the sibling `voice_recog` project
    synchronized and use the relevant tests there when validation is requested.
 6. Report actual checks, and distinguish source review, compilation, test runs,

@@ -53,7 +53,7 @@ requires a request; this experiment does not grant standing upload permission.
 
 - [Comparison artifacts](../../voice_recog/artifacts/diagnostics/oled_speed_20261218_213347/): source backup, native/build/upload logs, all serial JSONL, playback-free command timestamps, trials, summaries and CRC-checked recordings.
 - [Completion report](../../voice_recog/artifacts/diagnostics/oled_finish_20261220_154906/REPORT.md): resumed work, final firmware image/status and validation.
-- `scripts/test_recording.ps1 -Compiler <g++> -OutputDirectory <diagnostics/native>` runs the nine native groups.
+- `scripts/test_recording.ps1 -Compiler <g++> -OutputDirectory <diagnostics/native>` runs ten native groups, now including the isolated voice-acceptance regression.
 - The comparison environment and harness have since been retired. The archived `compare_oled.py` / `matched_load.py` describe the original experiment; reproducing it requires the pre-cleanup source archive, not the current normal firmware.
 - The pre-experiment source is preserved as `source_before.zip`; the resumed source is separately backed up under the completion artifacts. No model bytes were regenerated.
 

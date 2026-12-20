@@ -1,16 +1,18 @@
 # Retained branches
 
-As of 2026-12-20, each project has three local branches:
+The three normal branches remain, with a dedicated calibration experiment branch:
 
 | Branch | Purpose |
 |---|---|
 | `main` | Integrated current integer64 application/training workflow. |
 | `feature/voice-integer-fft` | Active development branch; selected checkout. |
-| `backup/integer-fft-20261220` | Fresh snapshot of the integrated current code, replacing the old backup. |
+| `backup/integer-fft-20261220` | Preserved pre-calibration baseline from the 2026-12-20 consolidation. |
+| `experiment/voice-acceptance-20261220` | Recorded replay/search tools and results, kept separate from production. |
 
-The three branches point to the same final consolidation commit in each project.
-Future development on the feature branch does not automatically update the other
-branches. No remote branches were deleted or pushed.
+`main` and `feature/voice-integer-fft` include the selected production acceptance
+filter. The backup stays at its original consolidation tip; do not move it to
+experiment results. Temporary experiment tools are excluded from production.
+No remote branches were deleted or pushed. Continue on the integer feature branch.
 
 ## Current configuration
 
@@ -19,7 +21,9 @@ Firmware contains only the integer FFT backend, 64 Mel bands, a one-second
 latest-window scheduling and aligned overlapping-feature reuse remain in place.
 The stride is a request interval, not the measured processing rate. The old
 624 ms stale-result cutoff remains disabled. Confirmation requires two matching
-qualifying results except that confidence strictly above 0.90 needs only one.
+qualifying results in [0.37890625,0.8046875], or one strictly above 0.8046875,
+always with margin >=0.15. A 250 ms global command block follows acceptance;
+weak scores no longer rearm duplicate suppression. See [calibration](VOICE_ACCEPTANCE.md).
 
 The detail64 model and metadata remain unchanged (SHA256
 `54694083e18f22a4511786db7c4f29272fb11d3b4daf0b78040d33d4d7bbc247`).
