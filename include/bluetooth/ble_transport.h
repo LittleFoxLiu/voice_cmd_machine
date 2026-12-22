@@ -1,0 +1,13 @@
+#pragma once
+#include "bluetooth/command_delivery.h"
+namespace Bluetooth {
+struct TransportStatus {
+  bool initialized = false, lightConnected = false, laptopConnected = false;
+  uint32_t written = 0, failures = 0, invalidMusic = 0;
+  uint8_t lastError = 0, musicLevel = 0;
+};
+bool startTransport();
+void invalidateTransport(uint32_t generation);
+bool publishCommand(const CommandJob &job);
+TransportStatus transportStatus();
+} // namespace Bluetooth

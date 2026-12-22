@@ -1,20 +1,22 @@
 #include "control/command_handler.h"
+#include "control/microphone_control.h"
 
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 
 #include "output/display_control.h"
+#include "output/display_config.h"
 #include "output/monitor.h"
 
 namespace {
 void run() {
+  setQuietDisplayTimer(true);
   Adafruit_GFX *screen = getDisplayGraphics();
-  // SH1106 display mode, brightness, and power commands.
-  const uint8_t commands[] = {
-      0xA6,        // Normal (not inverted) display.
-      0x81, 0xFF,  // Maximum contrast/brightness.
-      0xA5,        // Force every pixel on, bypassing image RAM.
-      0xAF,        // Display power on.
+  constexpr uint8_t commands[] = {
+      DisplayMode::NORMAL,
+      DisplayMode::SET_CONTRAST, DisplayMode::MAX_CONTRAST,
+      DisplayMode::ALL_PIXELS_ON,
+      DisplayMode::POWER_ON,
   };
   if (screen == nullptr || !requestDisplayMode(commands, sizeof(commands))) {
     Serial.println("Display: could not enable full brightness.");

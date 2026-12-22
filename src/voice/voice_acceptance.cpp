@@ -36,14 +36,15 @@ Decision AcceptanceFilter::process(int label, float confidence, float margin,
   if (!hasCommand) lastDispatched_ = -1;
   const bool confirmed = confirmations_ >= Config::CONFIRMATIONS ||
                          confidence > Config::SINGLE_RESULT_CONFIDENCE;
+  // Report the gate as it was when this result arrived, before updating it.
+  const bool duplicate = hasCommand && label >= 0 && label == lastDispatched_;
   const bool accepted = production && !blocked && confident && confirmed &&
-                        hasCommand && label != lastDispatched_;
+                        hasCommand && !duplicate;
   if (accepted) {
     lastDispatched_ = label;
     lastDispatchedAt_ = now;
     blockActive_ = Config::COMMAND_BLOCK_MS > 0;
   }
-  const bool duplicate = label == lastDispatched_;
   const char *reason = accepted ? "accepted" : !production ? "nonproduction"
       : !hasCommand ? "reject_label" : blocked ? "cooldown"
       : !(confidence >= Config::MIN_CONFIDENCE) ? "confidence"

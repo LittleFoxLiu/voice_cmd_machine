@@ -39,9 +39,11 @@ in their own classified directories and files.
   single-worker/latest-window scheduler; this setting is not a measured rate.
 - Use 64 Mel bands and `[1,49,64,1]` int8 input; buffer/cache sizes and shape checks
   derive from `MEL_BINS`/`FEATURE_COUNT`. Keep the other audio/frontend settings.
-- Current installed model/metadata match training run `20261218_153321_4decb3`,
-  SHA256 `54694083e18f22a4511786db7c4f29272fb11d3b4daf0b78040d33d4d7bbc247`.
-  Do not mix these bytes with old metadata or regenerate them from another recipe.
+- Identify the workspace model by `src/voice/generated/model_metadata.json`
+  and the generated C++ bytes. The selected export is `adopted_detail64_20261218`
+  (SHA256 prefix `89bda212bda0`). The December 20 calibration used a separate
+  checkpoint (`54694083e18f`). See `docs/VOICE_ACCEPTANCE.md` for the comparison.
+  Verify VLOG_MODEL separately on the board. Keep bytes and metadata together.
 - Keep the old 624 ms result-age cap disabled. The integer64 OLED comparison
   measured roughly 249 ms median window age at two text updates per second with
   400 kHz partial uploads. This is not speech-to-display latency or an age bound.
@@ -61,13 +63,13 @@ in their own classified directories and files.
 - `src/control/commands.cpp` owns automatic command registration, dispatch, and
   independent active-command targets. Its registration API is declared in
   `include/control/command_handler.h`.
-- `src/control/microphone_control.cpp` coordinates audio fan-out, startup
+- `src/control/microphone_control.cpp` coordinates audio routing, startup
   background calibration, loud/quiet tracking, and the quiet display timeout.
   It must not own display-transfer scheduling or implement recognition features.
 - `src/output/display_control.cpp` lives beside `src/output/monitor.cpp` and
   owns resumable display-update state, request replacement, and deferred retries.
-  Its header is `include/output/display_control.h`. Drawing stays in command
-  files; the flow controller schedules display steps and the monitor driver
+  Its header is `include/output/display_control.h`. Still drawing stays in command
+  files and moving graphics live in `src/animations/`; the flow controller schedules display steps and the monitor driver
   performs low-level transfers. Keep this display-specific module in `output/`.
 - `src/input/` contains input adapters and capture drivers. `serial_input.cpp`
   parses a bounded number of bytes per pass; `audio_capture.cpp` is the sole I2S
@@ -77,6 +79,11 @@ in their own classified directories and files.
 - `src/commands/` contains individual command implementations, including display
   rendering, LED behavior, and recording start/stop/status adapters. New commands
   follow nearby naming and self-registration patterns.
+- Put each animation's artwork, timing and movement in `src/animations/` with
+  its public interface in `include/animations/`. Register a Display command in
+  `src/commands/` with an update callback. Start it via `executeCommand`.
+  Wait for the single framebuffer to be free before drawing. Avoid delays,
+  repeated serial messages and direct I2C access from animation code.
 - `src/output/` contains basic hardware initialization, device state, diagnostics,
   bounded low-level output operations, and per-device update controllers such
   as `display_control.cpp`. Keep whole-program scheduling in `control/` and
@@ -144,7 +151,7 @@ or add a generic input manager that merges independent adapters.
 
 ```text
 main.setup -> control/flow_control.initializeFlowControl
-  -> serial / LED / display-controller / OLED / model initialization
+  -> serial / LED / display-controller / OLED / model / Bluetooth initialization
   -> microphone capture initialization last
 
 main.loop -> control/flow_control.updateFlowControl
@@ -152,15 +159,19 @@ main.loop -> control/flow_control.updateFlowControl
   -> bounded serial parsing (when no partial binary packet)
   -> recognition results (when not recording)
   -> active command updates (when no partial binary packet)
+  -> bounded Bluetooth mailbox update (paused during recording/manual voice test)
   -> microphone service again
   -> one display-controller step (when no partial binary packet)
+  -> one queued serial text write attempt (outside recording)
   -> recorder progress
   -> short task yield
 
 serial line -> executeCommand(keyword, arguments) -> registered command -> output/voice backend
-I2S capture -> microphone controller -> recording + recognition + quiet tracking
-accepted recognition -> executeCommand("voice", label) -> registered voice command -> queued display frame
-quiet timeout -> dark command -> queued display-off mode
+I2S capture -> microphone controller -> recording OR voice test OR live recognition + quiet tracking
+accepted recognition -> executeCommand("recognized", label) -> registered fan-out command
+  -> executeCommand("voice", label) -> queued display frame
+  -> executeCommand("ble_light", label) -> latest pending BLE intent -> BLE worker
+quiet timeout -> executeCommand("foxz") -> FOXZ animation -> queued display frames
 ```
 
 - Serial input collects one CR/LF-terminated line and calls
@@ -176,7 +187,7 @@ quiet timeout -> dark command -> queued display-off mode
   or manual central list solely for registration.
 - Command-specific argument validation belongs in the command file. Arguments
   are consumed synchronously; copy anything retained after the callback returns.
-- LED, Display, Recording, VoiceTest, and Log command targets are independent. A command must
+- LED, Display, Recording, VoiceTest, Log, Bluetooth and RecognizedVoice targets are independent. A command must
   not replace an active command for a different target.
 - Commands draw into the shared graphics buffer and queue a frame or short mode
   sequence. Queue acceptance is not confirmation that a frame reached hardware.
@@ -188,17 +199,22 @@ quiet timeout -> dark command -> queued display-off mode
   Drawing and display requests run on the main loop, never the inference worker.
 - Preserve the single framebuffer unless a requested feature justifies another
   buffer. Do not grow an unbounded queue of frames or voice inference jobs.
-- Capture audio once and feed the same PCM to recording and recognition. Do not
-  open a second I2S reader or process audio opportunistically inside an OLED driver.
+- Keep one I2S reader and one active PCM consumer. Before allocating a clip,
+  pause recognition through the microphone controller. The recognizer must
+  detach and free its rolling window and invalidate pending results. Keep the
+  worker snapshot separate. The recorder owns its clip and frees it after
+  the final PCM packet or on cancellation, failure or timeout. Restore the
+  recognition window with fresh audio only after recording returns to idle.
 - Preserve partial-recording-packet guards: display diagnostics and other
   application serial text must not be interleaved with an unfinished binary frame.
 
 ## Behavior and hardware contracts
 
-- Recognized voice phrases only display readable text on the OLED, even for
-  phrases such as "light on". They never invoke onboard LED commands. Explicit
-  manual serial LED commands remain independent.
-- Recognition dispatches accepted labels through `executeCommand(command, label)`.
+- Normal confirmed voice phrases immediately display readable text on the OLED
+  and queue matching external light-bar BLE actions through the recognized
+  command adapter. They never invoke onboard LED commands. Manual serial LED
+  commands remain independent; raw voice `test` remains OLED-only.
+- Recognition dispatches accepted labels through `executeCommand("recognized", label)`.
   Do not include command-specific headers or call command implementation helpers
   from recognition code. The registered voice callback owns label formatting,
   quiet-timer activity notification, and queuing the display frame.
@@ -218,12 +234,13 @@ quiet timeout -> dark command -> queued display-off mode
   filter fed by `voice_model.cpp`. Runtime B is `MIN_CONFIDENCE=0.37890625` and
   A is `SINGLE_RESULT_CONFIDENCE=0.8046875`, with margin >=0.15. Scores in [B,A]
   need two consecutive matching qualifying results; strictly above A needs one.
-  These overrides were calibrated for the installed detail64 model; generated
-  metadata retains its original 0.8 threshold. Do not edit model bytes/metadata
+  These overrides come from the December 20 replay on an earlier model.
+  Generated metadata retains its original 0.8 threshold. Do not edit model bytes/metadata
   to change acceptance. Retune when the model or actual cadence changes.
-- The user explicitly requested restoring a global post-dispatch command block
-  on 2026-12-20. Keep `COMMAND_BLOCK_MS=0x00FA` (250 ms), selected by offline event-F1
-  replay. It blocks every live command, including high-confidence results.
+- On 2026-12-21 the user selected a 500 ms global post-dispatch command block
+  after reviewing the replay tradeoffs. Keep `COMMAND_BLOCK_MS=0x01F4` (500 ms);
+  this supersedes the earlier 250 ms calibration choice. It blocks every live
+  command, including high-confidence results.
   Audio/inference continue; blocked results clear pending confirmation. The first
   command is not blocked at boot. Use uint32 elapsed time for millis wraparound.
   Full capture/recording lifecycle resets clear the filter; inference failures
@@ -243,8 +260,9 @@ quiet timeout -> dark command -> queued display-off mode
   error/status diagnostics remain available. Do not add label-name lists to input.
 - The old "Ahh!!" loudness command is permanently removed. Do not restore it as
   a fallback or diagnostic command. Loudness only supports quiet timing; five
-  continuous seconds of quiet request display off. Accepted voice activity
-  restarts that timer.
+  continuous seconds of quiet start the FOXZ animation. Foreground display
+  commands rearm the timer with `setQuietDisplayTimer(true)`. Manual `dark`
+  and `foxz` disarm it. Ambient sound alone must never wake a manually dark panel.
 - Recognition runs locally on the ESP32. Audio transmission to the laptop is
   reserved for explicit dataset recording, not normal recognition.
 - Preserve feature extraction, quantization, labels, and audio format unless
@@ -252,7 +270,7 @@ quiet timeout -> dark command -> queued display-off mode
   model is not a trained speech recognizer.
 - Hardware is ESP32-C3, INMP441 (SD=GPIO5, SCK=GPIO6, WS=GPIO7, L/R=GND), and
   SH1106 128x64 OLED (SDA=GPIO3, SCL=GPIO4, address `0x3C`). Keep the SH1106-only
-  driver and global 180-degree rotation. Preserve existing wiring configuration.
+  driver and global native orientation (`DISPLAY_ROTATION = 0x00`). Preserve existing wiring configuration.
 - Preserve recording framing, CRC checks, partial writes, failure cleanup, and
   invalidation of old voice predictions across recording or audio errors.
 - Recording start/error notifies `microphonePauseRecognitionForRecording()`;
@@ -287,19 +305,28 @@ quiet timeout -> dark command -> queued display-off mode
 6. Report actual checks, and distinguish source review, compilation, test runs,
    upload, and hardware observation. Never claim a check that was not performed.
 
-## Opt-in voice decision logging
+## Shared serial output and opt-in voice decisions
 
-- The call flow is `voice_model.cpp -> executeCommand("log", information) ->
-  commands/voice_log.cpp -> output/log.cpp -> PlatformIO serial monitor/log file`.
-  Preserve this dispatcher path; do not add a prediction-polling logger or a
-  direct model-to-output call.
-- `output/log.cpp` is a generic bounded text sink. It owns queue copies, sequence
-  numbers, serial transport, start/stop state, and drop accounting. It must not
-  know voice labels, model gates, or model metadata. Other modules may log their
-  own information through the same command. Do not transmit PCM here.
-- `commands/voice_log.cpp` owns the thin `log`/`vlog`/`vstop`/`vstat` adapters and
-  independent `Log` target/update callback. The voice command supplies its session
-  metadata; the model supplies its actual decision data through the handler.
+- Produce ordinary serial text at its source. Use `queueSerialText` for complete
+  text and `queueSerialFormat` for formatted output, including line endings.
+  Errors may use direct Serial output. Keep binary PCM packets on the existing
+  recording transport and preserve the partial-frame guards.
+- `src/output/log.cpp` owns the eight-slot queue, storage copies, transport
+  counters, TX space check and short-write retries. It has no application text
+  or session formatting. Call it only on the main loop, never from a worker or ISR.
+- `src/control/flow_control.cpp` schedules `updateLog()` once per eligible loop
+  after the second microphone service and OLED step. Pause text transmission
+  during recording. Ordinary output works without any active logging command.
+- Detailed voice decisions retain the path `voice_model.cpp` ->
+  `executeCommand("log", information)` -> `commands/voice_log.cpp` -> shared queue.
+  The command file owns `vlog`, `vstop`, `vstat`, trace markers, metadata,
+  sequence numbers and trace drop accounting. Its update callback finalizes
+  stopped traces after their last queued row drains. Enable serial trace focus
+  only on successful start and release it once LOG_END enters the queue.
+  Suppress new ordinary messages during focus without counting them as drops.
+  Keep existing queued messages ahead of LOG_BEGIN. Mark relevant diagnostics
+  such as vstat, voicestatus and stale-inference notices as SerialTextKind::Diagnostic.
+  Keep binary recording and direct errors independent of the text filter.
 - Preserve the live acceptance gates and default rejection-label serial silence.
   Only an explicitly enabled log session transmits reject-label prediction rows.
   Respect recording transport guards and report drops; logging must not change OLED timing.
@@ -319,8 +346,9 @@ quiet timeout -> dark command -> queued display-off mode
 ## Tested OLED transfer policy
 
 - `include/output/display_config.h` contains the fixed 400 kHz I2C constant.
-  The display controller always uses partial content-region uploads and hides
-  during transfers. Keep 16-byte maximum chunks; no runtime policy setters.
+  The display controller hides during still transfers and animation entry.
+  Keep the panel lit for subsequent animation frames, update only the combined
+  old/new region and preserve the 16-byte transfer limit.
 - The display controller scans the physical framebuffer in its scheduled prepare
   step, after microphone service. Command callbacks only queue work. New requests
   replace pending ones before scanning; do not scan/render repeatedly in input.
@@ -340,3 +368,42 @@ quiet timeout -> dark command -> queued display-off mode
 - Keep validation artifacts under sibling `voice_recog/artifacts/diagnostics/`
   with explicit output paths. No automatic future builds/uploads are authorized
   just because the OLED experiment included them.
+
+
+## Independent Bluetooth light-bar integration
+
+- See `docs/BLUETOOTH.md` for the connection contract, profile snapshot, laptop
+  packet format, commands, validation and limitations. Reference light_control
+  is read-only historical protocol/preset input, never a runtime dependency.
+  Do not copy its website, voice engine, audio separator, or controller into ESP.
+- `src/bluetooth/` owns the bounded command-delivery state, portable light wire
+  codec/profile snapshot, and NimBLE transport. Matching headers live in
+  `include/bluetooth/`. Whole-program initialization and polling stay in flow_control.
+- `commands/recognized_voice.cpp` fans confirmed labels through the existing
+  dispatcher to `voice` (immediate OLED) and `ble_light` (deferred external light).
+  `commands/ble_light.cpp` contains thin command adapters, not radio operations.
+  Keep raw `test`, `hello`, `voice` and reject-label display paths free of BLE actions.
+- Keep recognition's 500 ms block separate from BLE's 650 ms settling timer.
+  Latest different confirmed label replaces the pending intent and restarts its
+  timer. Same pending label refreshes freshness without postponing delivery.
+  No backlog; discard intents older than 5 s, including after reconnect. These
+  timings were checked offline, not established by a live radio latency test.
+- One optional BLE worker performs scanning, connection, discovery, GATT writes
+  and palette-ACK waits; the existing one-worker recognition design is unchanged.
+  BLE callbacks copy bounded POD only. Never call Serial, Wire, command dispatch,
+  model inference or microphone polling from BLE callbacks/the radio worker.
+  Main-loop BLE polling must remain bounded and preserve the second mic drain.
+- Recording/manual voice-test transitions cancel pending and remaining in-flight
+  command work using generation invalidation. An already transmitted packet
+  cannot be recalled. Do not add serial radio debug output inside binary recording.
+- Laptop music input is three bytes: version=1, mode=0..5, level=0..100.
+  Use one latest sample, a 20 ms transmission limit and a 500 ms freshness limit;
+  stale/disconnected input sends a neutral level once, never a fake beat or backlog.
+  Laptop gain/EQ/separation belongs on the laptop, outside this firmware.
+- Retain pinned NimBLE and SDK AES. Do not change the established wire format,
+  gradient MULT acknowledgements or saved-profile power semantics casually.
+  A successful GATT write is not optical readback. BLE allocation/init failure
+  must leave voice/OLED available. Check actual heap/coexistence on hardware
+  before making performance claims; firmware static size excludes runtime stacks.
+- Host regressions live in test/native_ble and scripts/test_ble.ps1. Temporary
+  timing sweeps/fixture-generation tools belong only on the experiment branch.

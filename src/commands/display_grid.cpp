@@ -1,4 +1,5 @@
 #include "control/command_handler.h"
+#include "control/microphone_control.h"
 
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
@@ -8,6 +9,7 @@
 
 namespace {
 void run() {
+  setQuietDisplayTimer(true);
   Adafruit_GFX *screen = getDisplayGraphics();
   if (screen == nullptr) {
     Serial.println("Display: not initialized.");

@@ -3,16 +3,14 @@
 #include <Arduino.h>
 #include <string.h>
 
+#include "output/display_config.h"
+#include "output/log.h"
 #include "output/monitor.h"
 
 namespace {
 enum class UpdatePhase { Idle, PrepareFrame, Pixels, ShowFrame, Mode };
-constexpr uint8_t DISPLAY_OFF = 0xAE;
-constexpr uint8_t DISPLAY_NORMAL = 0xA6;
-constexpr uint8_t DISPLAY_USE_RAM = 0xA4;
-constexpr uint8_t DISPLAY_ON = 0xAF;
-constexpr uint8_t HIDE_FRAME[] = {DISPLAY_OFF};
-constexpr uint8_t SHOW_FRAME[] = {DISPLAY_NORMAL, DISPLAY_USE_RAM, DISPLAY_ON};
+constexpr uint8_t HIDE_FRAME[] = {DisplayMode::POWER_OFF};
+constexpr uint8_t SHOW_FRAME[] = {DisplayMode::NORMAL, DisplayMode::USE_RAM, DisplayMode::POWER_ON};
 constexpr size_t MAX_MODE_COMMANDS = 0x08;
 constexpr uint8_t MAX_TRANSFER_ATTEMPTS = 0x03;
 constexpr unsigned long RETRY_INTERVAL_MS = 0x02;
@@ -34,6 +32,8 @@ size_t modeCount = 0;
 uint8_t failedAttempts = 0;
 unsigned long lastFailureAt = 0;
 bool retryPending = false;
+bool animationActive = false;
+bool keepVisible = false;
 
 Region combine(Region a, Region b) {
   if (a.empty()) return b;
@@ -67,11 +67,15 @@ void finishUpdate() {
 
 void initializeDisplayControl() {
   finishUpdate();
+  animationActive = keepVisible = false;
   possibleContent = targetContent = transferRegion = FULL_REGION;
 }
 
-bool requestDisplayFrame() {
+bool requestDisplayFrame(DisplayFrame kind) {
   if (getDisplayGraphics() == nullptr) return false;
+  const bool animate = kind == DisplayFrame::Animation;
+  keepVisible = animate && animationActive && phase == UpdatePhase::Idle;
+  animationActive = animate;
   // Commands only queue work. Scan the latest framebuffer on the scheduled
   // display pass, after microphone service; replaced requests need no scan.
   finishUpdate();
@@ -83,6 +87,7 @@ bool requestDisplayMode(const uint8_t *commands, size_t count) {
   if (getDisplayGraphics() == nullptr || commands == nullptr || count == 0 ||
       count > sizeof(modeCommands)) return false;
   finishUpdate();
+  animationActive = false;
   // Mode changes/cancellation can leave RAM unrelated to the drawn framebuffer.
   possibleContent = FULL_REGION;
   memcpy(modeCommands, commands, count);
@@ -99,9 +104,9 @@ void updateDisplayControl() {
     case UpdatePhase::PrepareFrame: {
       targetContent = contentRegion();
       transferRegion = combine(possibleContent, targetContent);
-      possibleContent = combine(possibleContent, targetContent);
+      possibleContent = transferRegion;
       frameOffset = transferRegion.top * MONITOR_WIDTH + transferRegion.left;
-      succeeded = sendDisplayCommands(HIDE_FRAME, sizeof(HIDE_FRAME));
+      succeeded = keepVisible || sendDisplayCommands(HIDE_FRAME, sizeof(HIDE_FRAME));
       if (succeeded) {
         phase = transferRegion.empty() ? UpdatePhase::ShowFrame : UpdatePhase::Pixels;
       }
@@ -122,11 +127,11 @@ void updateDisplayControl() {
       break;
     }
     case UpdatePhase::ShowFrame:
-      succeeded = sendDisplayCommands(SHOW_FRAME, sizeof(SHOW_FRAME));
+      succeeded = keepVisible || sendDisplayCommands(SHOW_FRAME, sizeof(SHOW_FRAME));
       if (succeeded) {
         possibleContent = targetContent;
         finishUpdate();
-        Serial.println("Display: frame acknowledged.");
+        if (!keepVisible) queueSerialText("Display: frame acknowledged.\r\n");
       }
       break;
     case UpdatePhase::Mode:
@@ -140,10 +145,12 @@ void updateDisplayControl() {
   } else {
     lastFailureAt = millis(); retryPending = true;
     if (++failedAttempts >= MAX_TRANSFER_ATTEMPTS) {
+      animationActive = false;
       finishUpdate();
       Serial.println("Display: update failed; request a new display command to retry.");
     }
   }
 }
 
+bool displayAnimationActive() { return animationActive; }
 bool displayUpdatePending() { return phase != UpdatePhase::Idle; }

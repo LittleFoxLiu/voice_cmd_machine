@@ -9,8 +9,6 @@ struct VoicePrediction {
   float margin;
   uint32_t feature_us;
   uint32_t inference_us;
-  bool accepted;
-  bool is_production;
 };
 
 bool voice_model_init();
@@ -22,8 +20,6 @@ void voice_model_poll();
 void voice_model_pause_for_recording();
 // Discard partial audio and pending predictions after an I2S discontinuity.
 void voice_model_reset_audio();
-// Returns the latest prediction once; poll also handles accepted commands.
-bool voice_model_predict(VoicePrediction *prediction);
 // True when a production voice model has initialized successfully.
 bool voice_model_is_enabled();
 

@@ -5,11 +5,14 @@
 
 // Reset scheduling state without accessing hardware.
 void initializeDisplayControl();
-// Queue the current graphics buffer. Hide the display, upload the bounded
-// old/new content region in short steps, then show the completed frame.
+enum class DisplayFrame { Still, Animation };
+// Hide while replacing still content or entering animation. Only successive
+// animation frames stay visible during the bounded old/new region transfer.
 // True means accepted, not already transmitted. A new request replaces the old
 // one. Draw and request on the main loop, never from the inference worker.
-bool requestDisplayFrame();
+bool requestDisplayFrame(DisplayFrame kind = DisplayFrame::Still);
+// A still frame, mode request or exhausted retry budget ends the animation.
+bool displayAnimationActive();
 // Copy a short mode command sequence and cancel any unfinished frame. This is
 // how dark/full take precedence without an old frame turning the screen on.
 bool requestDisplayMode(const uint8_t *commands, size_t count);

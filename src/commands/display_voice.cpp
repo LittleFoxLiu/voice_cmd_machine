@@ -19,7 +19,7 @@ void run(const char *label) {
   }
   phrase[i] = '\0';
   // Accepted voice activity resets quiet tracking even if the OLED is unavailable.
-  microphoneNoteVoiceActivity();
+  setQuietDisplayTimer(true);
   Adafruit_GFX *screen = getDisplayGraphics();
   if (screen == nullptr) {
     Serial.println("Display: not initialized.");

@@ -20,10 +20,10 @@ int main() {
   auto d = process(0, high, 0);
   assert(!d.accepted && d.confirmations == 1);
   d = process(0, high, 1);
-  assert(d.accepted && d.confirmations == 2);
+  assert(d.accepted && !d.duplicate && d.confirmations == 2);
   filter.reset();
   d = process(0, high + 0.01f, 0);
-  assert(d.accepted && d.confirmations == 1);
+  assert(d.accepted && !d.duplicate && d.confirmations == 1);
   // Every command is blocked before expiry, including high-confidence labels.
   d = process(1, 0.99f, block - 1);
   assert(!d.accepted && d.confirmations == 0 && d.blockRemainingMs == 1);

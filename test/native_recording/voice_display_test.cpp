@@ -16,8 +16,12 @@ Adafruit_GFX screen;
 unsigned long now = 0;
 unsigned long millis() { return now; }
 unsigned pinWrites = 0, hardwareCalls = 0, completedFrames = 0;
-unsigned voiceActivities = 0;
-void microphoneNoteVoiceActivity() { ++voiceActivities; }
+unsigned displayActivities = 0;
+bool idleTimerArmed = false;
+void setQuietDisplayTimer(bool enabled) {
+  idleTimerArmed = enabled;
+  if (enabled) ++displayActivities;
+}
 unsigned failedChunksRemaining = 0, failedModesRemaining = 0;
 bool ledOn = false, displayOn = false, screenReady = true;
 struct Chunk { size_t offset, count; std::string text; };
@@ -41,7 +45,7 @@ bool sendDisplayCommands(const uint8_t *data, size_t count) {
 }
 bool writeDisplayBufferChunk(size_t offset, size_t count) {
   ++hardwareCalls;
-  assert(!displayOn && count > 0 && count <= MONITOR_TRANSFER_BYTES);
+  assert((!displayOn || displayAnimationActive()) && count > 0 && count <= MONITOR_TRANSFER_BYTES);
   assert(offset + count <= MONITOR_FRAME_BYTES);
   chunks.push_back({offset, count, screen.text});
   if (failedChunksRemaining > 0) { --failedChunksRemaining; return false; }
@@ -83,7 +87,7 @@ int main() {
   const unsigned beforeLED = pinWrites;
   executeCommand("voice", "light_on");
   assert(screen.text == "light on" && hardwareCalls == 0 && displayUpdatePending());
-  assert(voiceActivities == 1);
+  assert(displayActivities == 1);
   finishDisplay();
   assert(displayOn && completedFrames == 1 && pinWrites == beforeLED && ledOn);
   assert(chunks.size() == MONITOR_FRAME_BYTES / MONITOR_TRANSFER_BYTES);
@@ -94,9 +98,9 @@ int main() {
   assert(screen.text == "light off" && displayOn && completedFrames == 2 && pinWrites == beforeLED);
   executeCommand("voice", "brightness_mid"); finishDisplay();
   assert(screen.text == "brightness mid" && completedFrames == 3 && pinWrites == beforeLED);
-  assert(voiceActivities == 3);
+  assert(displayActivities == 3);
   executeCommand("voice", nullptr); executeCommand("voice", ""); executeCommand("voice");
-  assert(!displayUpdatePending() && completedFrames == 3 && voiceActivities == 3);
+  assert(!displayUpdatePending() && completedFrames == 3 && displayActivities == 3);
 
   input("recordstatus\n"); now += 256; updateCommands();
   assert(ledOn && pinWrites == beforeLED);  // Other command targets preserve the steady LED.
@@ -156,6 +160,45 @@ int main() {
 
   input("ahh\n"); assert(Serial.logs.back() == "Unknown command.");
   assert(!displayUpdatePending() && !ledOn && pinWrites == beforeLED + 1);
+  // FOXZ starts through the dispatcher, then waits for each completed transfer.
+  input("foxz\n");
+  assert(!idleTimerArmed && displayAnimationActive() && displayUpdatePending());
+  const int16_t startX = screen.bitmapX, startY = screen.bitmapY;
+  assert(screen.bitmapW == 38 && screen.bitmapH == 11 && screen.bitmap.size() == 55);
+  now += 100; updateCommands();
+  assert(screen.bitmapX == startX && screen.bitmapY == startY);
+  finishDisplay();
+  assert(displayOn);
+  const size_t beforeMotion = Serial.logs.size();
+  const unsigned beforeMotionFrames = completedFrames;
+  bool left = false, right = false, top = false, bottom = false;
+  for (unsigned n = 0; n < 128; ++n) {
+    const int16_t oldX = screen.bitmapX, oldY = screen.bitmapY;
+    now += 100; updateCommands();
+    assert(displayUpdatePending() && screen.bitmapX != oldX && screen.bitmapY != oldY);
+    assert(screen.bitmapX >= 0 && screen.bitmapX + screen.bitmapW <= MONITOR_WIDTH);
+    assert(screen.bitmapY >= 0 && screen.bitmapY + screen.bitmapH <= MONITOR_HEIGHT);
+    left |= screen.bitmapX == 0;
+    right |= screen.bitmapX + screen.bitmapW == MONITOR_WIDTH;
+    top |= screen.bitmapY == 0;
+    bottom |= screen.bitmapY + screen.bitmapH == MONITOR_HEIGHT;
+    stepDisplay(); assert(displayOn);
+    finishDisplay(); assert(displayOn);
+  }
+  assert(left && right && top && bottom);
+  assert(Serial.logs.size() == beforeMotion && completedFrames == beforeMotionFrames);
+  // A voice frame can interrupt an upload and immediately rearm the quiet timer.
+  now += 100; updateCommands(); stepDisplay(); stepDisplay();
+  executeCommand("voice", "red_light"); finishDisplay();
+  now += 500; updateCommands();
+  assert(screen.text == "red light" && idleTimerArmed && displayOn);
+  assert(!displayAnimationActive() && !displayUpdatePending());
+  input("foxz\n"); finishDisplay();
+  now += 100; updateCommands(); stepDisplay();
+  input("dark\n"); finishDisplay();
+  now += 6000; updateCommands();
+  assert(!displayOn && !displayAnimationActive() && !displayUpdatePending() && !idleTimerArmed);
+  input("hello\n"); finishDisplay(); assert(displayOn && idleTimerArmed);
   // Plain on stays lit across update passes; off turns it off.
   const unsigned beforeSteady = pinWrites;
   executeCommand("on"); assert(ledOn && pinWrites == beforeSteady + 1);

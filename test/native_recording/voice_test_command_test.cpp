@@ -23,7 +23,7 @@ std::vector<int16_t> modelSamples;
 std::vector<std::string> shownLabels;
 std::vector<unsigned long> ledOnAt, ledOffAt;
 VoiceModelTestStatus nextStatus = VoiceModelTestStatus::Pending;
-VoicePrediction nextPrediction = {"white_light", "voice", 0.383f, 0.117f, 50442, 13934, false, true};
+VoicePrediction nextPrediction = {"white_light", "voice", 0.383f, 0.117f, 50442, 13934};
 
 bool recording_is_busy() { return datasetBusy; }
 bool recording_binary_frame_active() { return false; }

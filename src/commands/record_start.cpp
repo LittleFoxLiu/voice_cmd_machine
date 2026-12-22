@@ -12,7 +12,7 @@
 namespace {
 constexpr size_t MAX_ARGUMENT_BYTES = 0x60;
 void usage() {
-  Serial.println("Usage: executeCommand(\"record\", \"label [positive_sample_number]\").");
+  Serial.println("Usage: record <label> [positive_sample_number]");
 }
 
 void run(const char *arguments) {

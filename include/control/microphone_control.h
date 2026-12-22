@@ -12,7 +12,7 @@ constexpr unsigned long STARTUP_IGNORE_MS = 0x01F4;  // 500 ms.
 constexpr unsigned long BACKGROUND_CALIBRATION_MS = 0x07D0;
 // Loud means a peak greater than this multiple of the initial background peak.
 constexpr float LOUD_PEAK_MULTIPLIER = 10.0f;
-constexpr unsigned long QUIET_DISPLAY_OFF_MS = 0x1388;  // 5 s continuously quiet.
+constexpr unsigned long DISPLAY_IDLE_MS = 0x1388;  // 5 s continuously quiet.
 constexpr bool LOG_LEVELS = false;  // Enable one peak report per second for tuning.
 }  // namespace MicrophoneControlConfig
 
@@ -27,5 +27,6 @@ bool microphoneControlReadyForRecording();
 // Immediately pause recognition on recording start/error, without waiting for PCM.
 void microphonePauseRecognitionForRecording();
 
-// Accepted voice activity restarts the five-second quiet display timeout.
-void microphoneNoteVoiceActivity();
+// Foreground content starts a fresh quiet interval. Manual off and the
+// animation itself disarm it until the next foreground display command.
+void setQuietDisplayTimer(bool enabled);

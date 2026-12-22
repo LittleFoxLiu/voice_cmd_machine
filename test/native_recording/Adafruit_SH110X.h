@@ -7,7 +7,7 @@
 constexpr uint8_t SH110X_SETPAGEADDR = 0xB0;
 namespace FakeOLED {
 inline bool beginSuccess = true;
-inline uint8_t address = 0, rotation = 0;
+inline uint8_t address = 0, rotation = 0xFF;  // Unset until setRotation() runs.
 inline std::array<uint8_t, MONITOR_FRAME_BYTES> buffer = {};
 }
 class Adafruit_SH1106G : public Adafruit_GFX {

@@ -64,7 +64,7 @@ int main(int argc,char **argv) {
   handleSerialInput(); assert(commands.size() == beforeBacklog + 1 && Serial.input.empty());
   // No-argument commands still work; recording arguments complete on Enter.
   input("record\n"); assert(!recording_is_busy());
-  assert(Serial.logs.back().find("Usage:") != std::string::npos);
+  assert(Serial.logs.back().find("Usage: record <label> [positive_sample_number]") != std::string::npos);
   input("record light_on"); assert(!recording_is_busy());
   input(" 7\r\n"); assert(recording_is_busy());
   assert(recordingLEDOn && commands.back() == "on" && recognitionPauses == 1);
@@ -79,6 +79,9 @@ int main(int argc,char **argv) {
     assert(recordingLEDOn == (offset < waveform.size()));
     ++now;recording_poll();
   }
+  // New audio arriving during transmission must not corrupt the captured clip.
+  const int16_t extra[] = {123, -456};
+  recording_process_audio(extra, 2);
   // While a short-written frame is active, normal parser output must wait.
   while(!recording_binary_frame_active()) { ++now; recording_poll(); }
   const size_t commandsBefore=commands.size(); input("on\n"); assert(commands.size()==commandsBefore);
@@ -141,6 +144,17 @@ int main(int argc,char **argv) {
   assert(Serial.logs.back().find("line too long") != std::string::npos);
   assert(commands.size() == beforePartial + 1);
   input("hello\n"); assert(commands.size() == beforePartial + 2 && commands.back() == "hello");
+  // Repeated cancellation and completion must support immediate new recordings.
+  for (unsigned i = 0; i < 8; ++i) {
+    Serial.output.clear();
+    assert(recording_start("light_on", i + 1));
+    if (i % 2 == 0) recording_stop();
+    else recording_process_audio(waveform.data(), waveform.size());
+    pump();
+    assert(!recordingLEDOn);
+    const auto frames = packets();
+    assert(frames.back().type == (i % 2 == 0 ? 4 : 3));
+  }
   // CRC implementation agrees with the standard IEEE test vector.
   assert(RecordingProtocol::crc32(reinterpret_cast<const uint8_t*>("123456789"),9)==0xcbf43926u);
   std::cout<<"PASS: recorder metadata, exact signed PCM, CRC/sequence, 7-byte writes, parser gating, safe labels, cancellation, failures/timeouts, real command-handler start/stop/status dispatch and existing serial commands.\n";

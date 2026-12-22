@@ -1,0 +1,1680 @@
+{
+  "reference": "light_control snapshot 2026-12-21",
+  "key_sha256": "a89f5b243c71b6d4c7cdaf9ebf1e3094de6e65cb0b2e49746c1776315a3b95ae",
+  "cases": [
+    {
+      "command": "light_on",
+      "before": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0e53474c5300006432cc8645504ccc00",
+          "wire_hex": "c36e96465b18d1847769c1e9a1ef7901"
+        },
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "055455524e0100000000000000000000",
+          "wire_hex": "43114e5c47c8225831bb8275728a3595"
+        }
+      ]
+    },
+    {
+      "command": "light_off",
+      "before": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "055455524e0000000000000000000000",
+          "wire_hex": "32aa9d83f7a02391b886775728b7dbfe"
+        }
+      ]
+    },
+    {
+      "command": "red_light",
+      "before": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          0,
+          136
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 50,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0e53474c53000064327f0044322f7f00",
+          "wire_hex": "0bcbd77954f22f5b044c4ad0e1458082"
+        },
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "055455524e0100000000000000000000",
+          "wire_hex": "43114e5c47c8225831bb8275728a3595"
+        }
+      ]
+    },
+    {
+      "command": "green_light",
+      "before": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          0,
+          148,
+          0
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 50,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": []
+    },
+    {
+      "command": "blue_light",
+      "before": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          0,
+          118,
+          245
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 50,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0e53474c5300006432003b7a322f7f00",
+          "wire_hex": "b35324446b20b66edfdeb1da1538ecf5"
+        },
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "055455524e0100000000000000000000",
+          "wire_hex": "43114e5c47c8225831bb8275728a3595"
+        }
+      ]
+    },
+    {
+      "command": "evening_light",
+      "before": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "motion",
+        "color": [
+          194,
+          61,
+          255
+        ],
+        "second": [
+          0,
+          255,
+          238
+        ],
+        "brightness": 50,
+        "effect": 7,
+        "speed": 36,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 1,
+          "hex": "094d554c540000645007000000000000",
+          "wire_hex": "1290b22bd6ec4e60b5b2a16b93108e73"
+        },
+        {
+          "channel": 1,
+          "encrypted": false,
+          "reply": 2,
+          "hex": "1300611e7f512e7e403f7c304f7b205f7a106f78",
+          "wire_hex": "1300611e7f512e7e403f7c304f7b205f7a106f78"
+        },
+        {
+          "channel": 1,
+          "encrypted": false,
+          "reply": 3,
+          "hex": "0401007f77000000000000000000000000000000",
+          "wire_hex": "0401007f77000000000000000000000000000000"
+        },
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "055455524e0100000000000000000000",
+          "wire_hex": "43114e5c47c8225831bb8275728a3595"
+        }
+      ]
+    },
+    {
+      "command": "music_mode",
+      "before": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": false,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": []
+    },
+    {
+      "command": "brightness_high",
+      "before": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 100,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": []
+    },
+    {
+      "command": "brightness_low",
+      "before": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 15,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": []
+    },
+    {
+      "command": "brightness_mid",
+      "before": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 35,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": []
+    },
+    {
+      "command": "white_light",
+      "before": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          255,
+          255
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": []
+    },
+    {
+      "command": "light_on",
+      "before": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0e53474c5300006432cc8645504ccc00",
+          "wire_hex": "c36e96465b18d1847769c1e9a1ef7901"
+        }
+      ]
+    },
+    {
+      "command": "light_off",
+      "before": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": false,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "055455524e0000000000000000000000",
+          "wire_hex": "32aa9d83f7a02391b886775728b7dbfe"
+        }
+      ]
+    },
+    {
+      "command": "red_light",
+      "before": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          0,
+          136
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 50,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0e53474c53000064327f0044322f7f00",
+          "wire_hex": "0bcbd77954f22f5b044c4ad0e1458082"
+        }
+      ]
+    },
+    {
+      "command": "green_light",
+      "before": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          0,
+          148,
+          0
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 50,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0e53474c5300006432004a00322f7f00",
+          "wire_hex": "84cc5db657b2eeb7acc6b37515ee9fb5"
+        }
+      ]
+    },
+    {
+      "command": "blue_light",
+      "before": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          0,
+          118,
+          245
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 50,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0e53474c5300006432003b7a322f7f00",
+          "wire_hex": "b35324446b20b66edfdeb1da1538ecf5"
+        }
+      ]
+    },
+    {
+      "command": "evening_light",
+      "before": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "motion",
+        "color": [
+          194,
+          61,
+          255
+        ],
+        "second": [
+          0,
+          255,
+          238
+        ],
+        "brightness": 50,
+        "effect": 7,
+        "speed": 36,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 1,
+          "hex": "094d554c540000645007000000000000",
+          "wire_hex": "1290b22bd6ec4e60b5b2a16b93108e73"
+        },
+        {
+          "channel": 1,
+          "encrypted": false,
+          "reply": 2,
+          "hex": "1300611e7f512e7e403f7c304f7b205f7a106f78",
+          "wire_hex": "1300611e7f512e7e403f7c304f7b205f7a106f78"
+        },
+        {
+          "channel": 1,
+          "encrypted": false,
+          "reply": 3,
+          "hex": "0401007f77000000000000000000000000000000",
+          "wire_hex": "0401007f77000000000000000000000000000000"
+        }
+      ]
+    },
+    {
+      "command": "music_mode",
+      "before": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 2,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "02000100000000000000000000000000",
+          "wire_hex": "cc505a39016d1a2659e6f647f3280f59"
+        }
+      ]
+    },
+    {
+      "command": "brightness_high",
+      "before": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 100,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0e53474c5300006432ffa857645fff00",
+          "wire_hex": "30ed53e9a10d462f1ef66aaab72ba357"
+        }
+      ]
+    },
+    {
+      "command": "brightness_low",
+      "before": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 15,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0e53474c530000643226190d0f0e2600",
+          "wire_hex": "1076383eb201728a498074e02c599b73"
+        }
+      ]
+    },
+    {
+      "command": "brightness_mid",
+      "before": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 35,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0e53474c5300006432593a1e23215900",
+          "wire_hex": "29aa04fdca89ec642a6afec41a85dc50"
+        }
+      ]
+    },
+    {
+      "command": "white_light",
+      "before": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          255,
+          255
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0e53474c5300006432cccccc504ccc00",
+          "wire_hex": "62e08ecab8d3c96d2c0ec0c764eb5395"
+        }
+      ]
+    },
+    {
+      "command": "light_on",
+      "before": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": []
+    },
+    {
+      "command": "light_off",
+      "before": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": false,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0553544f505200000000000000000000",
+          "wire_hex": "1d174f100c56ae06f68cdc1d765e008a"
+        },
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "055455524e0000000000000000000000",
+          "wire_hex": "32aa9d83f7a02391b886775728b7dbfe"
+        }
+      ]
+    },
+    {
+      "command": "red_light",
+      "before": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          0,
+          136
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 50,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0553544f505200000000000000000000",
+          "wire_hex": "1d174f100c56ae06f68cdc1d765e008a"
+        },
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0e53474c53000064327f0044322f7f00",
+          "wire_hex": "0bcbd77954f22f5b044c4ad0e1458082"
+        }
+      ]
+    },
+    {
+      "command": "green_light",
+      "before": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          0,
+          148,
+          0
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 50,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0553544f505200000000000000000000",
+          "wire_hex": "1d174f100c56ae06f68cdc1d765e008a"
+        },
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0e53474c5300006432004a00322f7f00",
+          "wire_hex": "84cc5db657b2eeb7acc6b37515ee9fb5"
+        }
+      ]
+    },
+    {
+      "command": "blue_light",
+      "before": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          0,
+          118,
+          245
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 50,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0553544f505200000000000000000000",
+          "wire_hex": "1d174f100c56ae06f68cdc1d765e008a"
+        },
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0e53474c5300006432003b7a322f7f00",
+          "wire_hex": "b35324446b20b66edfdeb1da1538ecf5"
+        }
+      ]
+    },
+    {
+      "command": "evening_light",
+      "before": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "motion",
+        "color": [
+          194,
+          61,
+          255
+        ],
+        "second": [
+          0,
+          255,
+          238
+        ],
+        "brightness": 50,
+        "effect": 7,
+        "speed": 36,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0553544f505200000000000000000000",
+          "wire_hex": "1d174f100c56ae06f68cdc1d765e008a"
+        },
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 1,
+          "hex": "094d554c540000645007000000000000",
+          "wire_hex": "1290b22bd6ec4e60b5b2a16b93108e73"
+        },
+        {
+          "channel": 1,
+          "encrypted": false,
+          "reply": 2,
+          "hex": "1300611e7f512e7e403f7c304f7b205f7a106f78",
+          "wire_hex": "1300611e7f512e7e403f7c304f7b205f7a106f78"
+        },
+        {
+          "channel": 1,
+          "encrypted": false,
+          "reply": 3,
+          "hex": "0401007f77000000000000000000000000000000",
+          "wire_hex": "0401007f77000000000000000000000000000000"
+        }
+      ]
+    },
+    {
+      "command": "music_mode",
+      "before": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": []
+    },
+    {
+      "command": "brightness_high",
+      "before": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 100,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": []
+    },
+    {
+      "command": "brightness_low",
+      "before": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 15,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": []
+    },
+    {
+      "command": "brightness_mid",
+      "before": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 35,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": []
+    },
+    {
+      "command": "white_light",
+      "before": {
+        "power": true,
+        "mode": "music",
+        "color": [
+          255,
+          168,
+          87
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "desired": {
+        "power": true,
+        "mode": "color",
+        "color": [
+          255,
+          255,
+          255
+        ],
+        "second": [
+          100,
+          95,
+          255
+        ],
+        "brightness": 80,
+        "effect": 1,
+        "speed": 50,
+        "reverse": false,
+        "music_mode": 0
+      },
+      "packets": [
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0553544f505200000000000000000000",
+          "wire_hex": "1d174f100c56ae06f68cdc1d765e008a"
+        },
+        {
+          "channel": 0,
+          "encrypted": true,
+          "reply": 0,
+          "hex": "0e53474c5300006432cccccc504ccc00",
+          "wire_hex": "62e08ecab8d3c96d2c0ec0c764eb5395"
+        }
+      ]
+    }
+  ]
+}

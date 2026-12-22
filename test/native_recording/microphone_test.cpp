@@ -12,7 +12,7 @@
 RecordingMockSerial Serial;
 unsigned long now=0;
 unsigned long millis() { return now; }
-bool busy=false, production=false;
+bool busy=false;
 unsigned captureErrors=0, audioResets=0, recordingPauses=0;
 std::vector<int16_t> recordingSamples, inferenceSamples;
 std::vector<std::string> commands;
@@ -22,7 +22,6 @@ bool recording_binary_frame_active() { return false; }
 void recording_process_audio(const int16_t *pcm,size_t count) { recordingSamples.insert(recordingSamples.end(),pcm,pcm+count); }
 void recording_capture_error() { ++captureErrors; }
 void voice_model_process_audio(const int16_t *pcm,size_t count) { inferenceSamples.insert(inferenceSamples.end(),pcm,pcm+count); }
-bool voice_model_is_enabled() { return production; }
 void voice_model_reset_audio() { ++audioResets; }
 void voice_model_pause_for_recording() { ++recordingPauses; }
 bool voiceTestIsBusy() { return false; }
@@ -54,24 +53,30 @@ int main() {
   for(unsigned i=0;i<125;++i,time+=16) feed(time,i==0?200:100,256,9000);
   assert(microphoneControlReadyForRecording() && commands.empty());
   assert(Serial.logs.back().find("background peak 200.0; loud threshold 2000.0")!=std::string::npos);
-  // Loud sound must never send a display command, even with no model loaded.
+  // Loud sound alone must never send a display command.
   feed(time,2000);assert(commands.empty());
   feed(time+1,2001);feed(time+2,20000);assert(commands.empty());
   feed(time+3,100);feed(time+5002,100);assert(commands.empty());
-  feed(time+5003,100);assert(commands.size()==1 && commands.back()=="dark");
-  const size_t previousSamples=recordingSamples.size();
+  feed(time+5003,100);assert(commands.size()==1 && commands.back()=="foxz");
+  assert(recordingSamples.empty());
+  const size_t previousLive = inferenceSamples.size();
   busy=true;feed(time+6000,20000);
-  assert(commands.size()==1 && recordingSamples.size()==previousSamples+256);
-  busy=false;production=true;
+  assert(commands.size()==1 && recordingSamples.size()==256);
+  assert(inferenceSamples.size()==previousLive);
+  assert(recordingSamples[0]==-20000 && recordingSamples[1]==20000);
+  busy=false;
   feed(time+6001,100);
+  assert(recordingSamples.size()==256 && inferenceSamples.size()==previousLive+256);
+  assert(inferenceSamples[previousLive]==-100 && inferenceSamples[previousLive+1]==100);
   // A voice phrase can be recognized below the peak threshold. Waking the OLED
-  // must re-arm its quiet timeout even after an earlier quiet-off command.
-  microphoneNoteVoiceActivity();
+  // must re-arm its quiet timeout even after the idle animation has started.
+  setQuietDisplayTimer(true);
   feed(time+11000,100);assert(commands.size()==1);
-  feed(time+11001,100);assert(commands.size()==2 && commands.back()=="dark");
-  // A model being active does not change the no-display-on-loudness rule.
+  feed(time+11001,100);assert(commands.size()==2 && commands.back()=="foxz");
+  // Loud sound after a voice command must also leave the display alone.
   feed(time+11002,20000);assert(commands.size()==2);
-  assert(recordingSamples==inferenceSamples);
+  assert(recordingSamples.size()==256);
+  setQuietDisplayTimer(true);  // New foreground content before the I2S error.
   const float previousPeak=getMicrophonePeak();
   feed(time+11003,6000,128);
   FakeI2S::readError=ESP_FAIL;handleMicrophoneControl();assert(captureErrors==1 && audioResets==1);
@@ -80,7 +85,7 @@ int main() {
   feed(time+50001,100,128);assert(getMicrophonePeak()==previousPeak);
   feed(time+50002,100,128);assert(std::fabs(getMicrophonePeak()-100)<0.1f && commands.size()==2);
   feed(time+55000,100);assert(commands.size()==2);
-  feed(time+55001,100);assert(commands.size()==3 && commands.back()=="dark");
+  feed(time+55001,100);assert(commands.size()==3 && commands.back()=="foxz");
   // RX overflow must drop queued pre-gap samples and invalidate the voice window.
   int32_t stale[2]={65536*20000,0};
   const uint8_t *bytes=reinterpret_cast<const uint8_t*>(stale);
@@ -88,6 +93,13 @@ int main() {
   FakeI2S::triggerOverflow();handleMicrophoneControl();
   assert(FakeI2S::audio.empty() && audioResets==2 && captureErrors==2);
   feed(time+55002,100);assert(std::fabs(getMicrophonePeak()-100)<0.1f);
-  for (const auto &command : commands) assert(command == "dark");
-  std::cout<<"PASS: loudness never changes display content, 5s quiet-off and voice timer reset, recording suppression, identical PCM fan-out, and capture-error recovery.\n";
+  // Neither continued silence nor a new loud/quiet cycle restarts the animation.
+  feed(time+61000,100);feed(time+61001,20000);feed(time+61002,100);feed(time+67000,100);
+  assert(commands.size()==3);
+  setQuietDisplayTimer(true);
+  setQuietDisplayTimer(false);  // Manual dark persists through noise and quiet.
+  feed(time+67001,20000);feed(time+67002,100);feed(time+73000,100);
+  assert(commands.size()==3);
+  for (const auto &command : commands) assert(command == "foxz");
+  std::cout<<"PASS: loudness never changes display content, 5s FOXZ idle and foreground timer reset, recording suppression, exclusive PCM routing, and capture-error recovery.\n";
 }

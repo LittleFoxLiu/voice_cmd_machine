@@ -22,11 +22,12 @@ latest-window scheduling and aligned overlapping-feature reuse remain in place.
 The stride is a request interval, not the measured processing rate. The old
 624 ms stale-result cutoff remains disabled. Confirmation requires two matching
 qualifying results in [0.37890625,0.8046875], or one strictly above 0.8046875,
-always with margin >=0.15. A 250 ms global command block follows acceptance;
+always with margin >=0.15. A 500 ms global command block follows acceptance, selected by the user on 2026-12-21;
 weak scores no longer rearm duplicate suppression. See [calibration](VOICE_ACCEPTANCE.md).
 
-The detail64 model and metadata remain unchanged (SHA256
-`54694083e18f22a4511786db7c4f29272fb11d3b4daf0b78040d33d4d7bbc247`).
+The December 20 branch snapshot predates the December 21 detail64 export.
+Use [the generated metadata](../src/voice/generated/model_metadata.json) in the
+checkout under review to identify its model.
 The training float32 radix-2 reference remains: it defines the model frontend and
 is not a second firmware FFT backend. Integer/reference compatibility checks
 remain separate host tools. The manual voice `test` command is retained.

@@ -2,6 +2,7 @@
 #include "control/command_handler.h"
 
 #include <Arduino.h>
+#include "output/log.h"
 
 #include "control/commands.h"
 #include "control/microphone_control.h"
@@ -59,7 +60,7 @@ void run() {
   phase = TestPhase::Waiting;
   phaseStartedAt = millis();
   executeCommand("off");  // Make the upcoming capture interval visible.
-  Serial.println("Test: wait 1 s, then speak while the LED is on.");
+  queueSerialText("Test: wait 1 s, then speak while the LED is on.\r\n");
 }
 
 void update() {
@@ -94,7 +95,7 @@ void update() {
     // bypassing live confidence, margin, and confirmation checks. OLED text only.
     executeCommand("voice", prediction.label);
     if (prediction.command != nullptr && prediction.command[0] != '\0') {
-      Serial.printf("Test: %s %.3f (margin %.3f), features %lu us, inference %lu us.\n",
+      queueSerialFormat("Test: %s %.3f (margin %.3f), features %lu us, inference %lu us.\n",
                     prediction.label, prediction.confidence, prediction.margin,
                     static_cast<unsigned long>(prediction.feature_us),
                     static_cast<unsigned long>(prediction.inference_us));

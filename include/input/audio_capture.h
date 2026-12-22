@@ -15,6 +15,7 @@ constexpr uint8_t CHANNELS = 0x01;
 
 // One owner of the INMP441 I2S peripheral. read() never waits for more samples.
 bool audio_capture_init();
+// Initializes the peripheral if needed before accepting reads.
 bool audio_capture_start();
 size_t audio_capture_read(int16_t *samples, size_t capacity);
 void audio_capture_stop();

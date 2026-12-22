@@ -15,12 +15,20 @@ did not compile or upload firmware.
 
 ## Adopted detail64 model
 
-The model and metadata are installed from
-`../voice_recog/artifacts/training_runs/20261218_153321_4decb3/export`.
-Its SHA256 is `54694083e18f22a4511786db7c4f29272fb11d3b4daf0b78040d33d4d7bbc247`.
-The integer64 selection does not regenerate or reinstall model bytes or metadata.
+The firmware source uses [adopted_detail64_20261218](../voice_recog/artifacts/training_runs/adopted_detail64_20261218/export).
+Its [desktop test](../voice_recog/artifacts/training_runs/adopted_detail64_20261218/evaluation/int8_test_report.md)
+scored 130/140 (92.9%) across 14 labels from one speaker. Compare
+`VLOG_MODEL` with [the generated metadata](src/voice/generated/model_metadata.json)
+to identify the model on the board.
 
-- Model: 125,720 bytes, fully int8, 14 labels and unchanged OLED-only mappings.
+The [continuous replay comparison](docs/VOICE_ACCEPTANCE.md) kept the current
+thresholds and 500 ms block. Unknown speech remains a concern. On ten newer
+`unknown` clips, nine top predictions were commands. The replaced December 21
+export remains in `past_models/20261221_032850_863c2feaa19d_ca5294/export`.
+
+- The fully int8 model occupies 125,720 bytes and has 14 labels. Eleven labels
+  map to the `voice` display command. The firmware routes confirmed live results
+  to a separate Bluetooth adapter when it recognizes the label.
 - Input: `[1, 49, 64, 1]`, 3,136 int8 values. Feature extraction and cached rows
   each use 12,544 bytes of float storage; both sizes derive from `FEATURE_COUNT`.
 - Audio/window: unchanged 16 kHz mono PCM16, one second, periodic Hann480,
@@ -31,7 +39,7 @@ The integer64 selection does not regenerate or reinstall model bytes or metadata
   longer than 20 ms; jobs are not queued without bound.
 - Frontend: integer FFT is selected by default; the 64-band sparse Mel/power/log
   stage and normalization remain unchanged. Training still uses float32 radix-2.
-  The integer path is numerically close, not bit-identical. Reference checks found
+  The integer path is numerically close, not bit-identical. Reference checks on the earlier `54694083` checkpoint found
   no changed labels or mapped-command eligibility across 115 synthetic signals,
   140 held-out clips, and 1,111 rolling windows; changed quantized inputs differed
   by at most one level. Two unknown-label windows crossed the raw confidence
@@ -43,51 +51,54 @@ The integer64 selection does not regenerate or reinstall model bytes or metadata
 - The old 624 ms result-age cutoff was measured for the earlier integer model.
   It is disabled pending new timing measurements. This does not establish a new
   latency bound or resolve any unmeasured performance issue.
-- Tensor-arena budget remains the export's 98,304 bytes; the existing firmware
-  ceiling is 150 KiB. The preceding float-board diagnosis measured 18,756 bytes
-  of arena use and 65,812 bytes free heap. The integer64 OLED experiment measured
-  18,756 arena bytes and 65,724 bytes free heap; final-image status is in its report.
+- The export allows 98,304 bytes for the tensor arena. The C3 firmware caps the
+  runtime allocation at 24,576 bytes so Bluetooth can start. On December 22 the
+  board reported 18,756 bytes used with the selected model. Check `voicestatus`
+  after changing models. With BLE initialized and no peers connected, live
+  recognition left 19,392 free bytes. The recorder can allocate a 32,000-byte
+  clip once recognition releases its rolling window.
 
-The initial model update was source-only. The later user-authorized OLED work
-included native builds, firmware uploads and board timing/recording checks.
-Model bytes and installed metadata were preserved. These checks do not establish
-live spoken-command accuracy. `voicestatus` now reports Mel bands, feature
-count, and FFT selection alongside its existing allocation/timing diagnostics.
-The performance reports below describe older models and remain historical.
+The OLED and timing experiments used earlier firmware. Use `voicestatus` to
+check the running model's allocation, feature dimensions and FFT settings.
 
 ## Behavior
 
 - Serial dispatches one command per line: the first word is its keyword and the remaining text is its argument string. Individual command files remain self-registering.
 - The flow controller owns initialization and runtime scheduling; OLED transfers advance in small steps between microphone service calls.
-- The microphone retains startup background-peak calibration, the current 10x loud threshold and the five-second quiet display timeout.
-- A trained TFLite Micro model handles voice recognition; loudness detection only manages the quiet display timeout. **Accepted voice phrases only print text on the OLED. They never invoke LED commands**, including the phrases "light on" and "light off".
+- The microphone retains startup background-peak calibration, the current 10x loud threshold and a five-second quiet timer that starts the FOXZ animation.
+- TFLite Micro handles recognition. Loudness controls the quiet display timeout. Voice phrases never operate the onboard LED.
 - Serial LED commands remain explicit manual commands. Voice display is a separate Display-target handler.
 - Dataset capture uses the same LED command handler: `on` during capture, then `off` when the 16,000 samples are complete or capture fails/is cancelled. Manual `on` stays steadily lit. The recorder leaves the LED off after capture; USB transfer happens afterward.
-- Live recognition uses B=37.890625%, A=80.46875% and margin >=0.15: two consecutive matching qualifying results are required through A, or one strictly above A. Every accepted command starts a 250 ms global block; blocked results do not accumulate confirmations. Same-label suppression rearms on a reject label. See [calibration and tradeoffs](docs/VOICE_ACCEPTANCE.md).
-- Accepted recognition uses `executeCommand(prediction.command, prediction.label)`. The registered `voice` callback receives the label, resets quiet tracking, and queues OLED text through the existing argument-taking handler API.
+- Live recognition uses B=37.890625%, A=80.46875% and margin >=0.15: two consecutive matching qualifying results are required through A, or one strictly above A. Every accepted command starts a 500 ms global block; blocked results do not accumulate confirmations. Same-label suppression rearms on a reject label. See [calibration and tradeoffs](docs/VOICE_ACCEPTANCE.md).
+- On acceptance, `executeCommand("recognized", prediction.label)` dispatches `voice` immediately to reset the quiet timer and request OLED text. For supported labels it also dispatches `ble_light` to start the independent 650 ms settling timer.
 - No audio is sent anywhere during normal recognition. Explicit serial `record label [number]` requests capture one second from the board microphone for USB dataset collection.
-- The adopted real-data detail64 model is installed in the firmware source. Its 92.9% desktop test result does not establish ESP32 accuracy or timing.
 
 ## Modules
 
 | Location | Purpose |
 | --- | --- |
 | `src/input/audio_capture.cpp` | Sole I2S owner; nonblocking mono PCM16 capture |
-| `src/control/microphone_control.cpp` | Fan-out to recording/inference and existing peak/quiet detection |
+| `src/control/microphone_control.cpp` | Routes PCM to the active consumer and tracks quiet time |
 | `src/input/serial_input.cpp` | Splits each serial line into a keyword and argument string, then calls the dispatcher |
 | `src/control/commands.cpp` | Dispatches registered commands and updates each active target |
 | `src/commands/led.cpp` | Registers both manual LED commands: `on` turns it steadily on and `off` turns it off |
 | `src/control/flow_control.cpp` | Owns initialization order and schedules audio, serial, commands, display, and recording |
 | `src/output/display_control.cpp` | Queues display requests, advances one chunk, replaces old work, and defers retries |
-| `src/output/monitor.cpp` | Initializes the rotated SH1106 and performs one bounded, checked hardware operation |
+| `src/output/monitor.cpp` | Initializes the SH1106 and performs one bounded, checked hardware operation |
 | `src/commands/record_*.cpp` | Registered recording start/stop/status handlers; argument validation and calls into the recorder |
 | `src/voice/recording.cpp` | Bounded clip capture, packet transmission, cancellation and errors |
 | `include/input/recording_protocol.h` | Explicit LE header encoding and CRC32 |
-| `src/voice/voice_features.cpp` | Portable log-mel frontend matching Python |
+| `src/voice/voice_features.cpp` | Integer FFT and log-mel frontend checked against the float32 trainer |
 | `src/voice/voice_model.cpp` | TFLM initialization, audio snapshots, inference worker and validation |
 | `src/voice/generated/voice_model_data.cpp` | Adopted detail64 model bytes and matching metadata |
+| `src/commands/display_foxz.cpp` | Registers the `foxz` start and update callbacks |
+| `src/animations/foxz.cpp` | Draws the pixel logo and manages its movement |
 | `src/commands/display_voice.cpp` | Readable recognized-phrase display, Display target only |
-| `scripts/test_recording.ps1` | Seven native test groups; compilation runs only when requested |
+| `src/commands/recognized_voice.cpp` | Routes accepted labels to display and supported light actions |
+| `src/bluetooth/` | Owns delayed delivery, the light-bar protocol and the BLE worker |
+| `src/commands/voice_log.cpp` | Controls detailed voice traces |
+| `src/output/log.cpp` | Queues serial text and retries partial writes |
+| `scripts/test_recording.ps1` | Ten native regression groups, compiled only on request |
 
 ## Wiring
 
@@ -111,36 +122,41 @@ For hardware upload, monitoring, recording commands, training, feature parity te
 Public controller declarations live under `include/control/`; individual command
 implementations remain under `src/commands/`.
 
-Initialization starts serial, LED, display-controller state, the OLED, and the
-voice model before starting microphone capture. This keeps slow startup work from
-filling the I2S DMA queue before the scheduler can service it.
+Startup initializes serial, the LED, the display, the model and Bluetooth
+before microphone capture. Each loop services the microphone, reads up to
+64 serial bytes, polls live recognition when available, updates active commands
+and services the BLE mailbox. The second microphone service precedes one OLED
+step, a queued serial write when eligible, recording progress and a brief yield.
+A partially transmitted recording packet defers operations that can print text.
 
-Each runtime pass services the microphone, processes up to 64 serial bytes,
-polls recognition when recording is inactive, and updates active commands. It
-services the microphone again before advancing one display step, then progresses
-the recorder and yields briefly. Tasks that can print serial diagnostics wait
-while a binary recording packet is only partially transmitted.
+Display commands draw into the single 1,024-byte framebuffer. The controller
+combines the old and new content bounds and transfers up to
+16 pixel bytes per pass at 400 kHz. Each chunk sets its own page and column.
+Three failed attempts at one step terminate the update. Retries run on later
+passes after a short interval.
 
-Display commands draw their content and request a frame instead of uploading it
-synchronously. The display controller hides the panel, sends at most 16 pixel
-bytes per pass, and restores RAM display mode/power only after the frame completes.
-The driver explicitly sets page and column for every chunk, making a failed chunk
-safe to retry without shifting pixels. Healthy chunk wire time is approximately
-2.1 ms at the current 100 kHz I2C speed; a fault can still consume the configured
-I2C timeout. Three failed attempts at one step terminate the update; attempts are
-separated by scheduling passes and a short nonblocking retry interval.
-
-A newer request replaces pending work. `dark` and `full` cancel an unfinished
-frame, and a replacement frame restarts at offset zero. No old completion can
-turn the screen on after `dark`. Short mode arrays are copied; the existing
-1,024-byte graphics buffer is reused without allocating another framebuffer.
-The panel remains hidden during a frame transfer, so the blank interval includes
-the intervening audio/serial work. Text, images, grids, and recognized phrases all
-use this path and retain the global 180-degree orientation.
+A replacement frame includes areas touched by interrupted transfers. `dark`
+and `full` cancel unfinished frames. The next drawn frame after either mode
+refreshes the entire display because the previous RAM contents are uncertain.
+The panel hides during still transfers and the first animation frame.
+Text, images, grids, and recognized phrases all
+use the native orientation set globally in `initializeDisplay()` (`DISPLAY_ROTATION = 0x00`).
 
 The display controller owns progress/retries, the output driver owns I2C details,
 and the flow controller owns when each module runs. Future features should follow
 these boundaries; see [AGENTS.md](AGENTS.md).
+
+## FOXZ idle animation
+
+After five continuous seconds of quiet, the microphone controller dispatches
+`foxz`. Send `foxz` over serial to start it immediately. The 38 by 11 pixel
+wordmark bounces diagonally off all four edges. It requests a frame at most
+once every 80 ms and waits for the previous upload to finish. The OLED stays
+lit between animation frames.
+
+A voice result or another foreground display command replaces the logo and
+restarts the quiet timer. `dark` cancels motion and keeps the panel off until
+another display command. LED and logging commands leave the animation alone.
 
 ## One-shot voice test
 
@@ -177,11 +193,17 @@ Serial input collects one line, splits its first word from the remaining argumen
 
 The laptop collector's existing `record label [number]` request uses this same path. `record_start.cpp` validates the argument string before calling `recording_start()`; registered `stoprecord` and `recordstatus` commands call the matching recorder APIs. Internal calls keep using the same dispatcher. Argument strings are consumed synchronously and the recorder copies the label it retains. A bare `record` still prints usage because a label is required.
 
-Recording start/error immediately calls `microphonePauseRecognitionForRecording()`.
-The microphone controller delegates to `voice_model_pause_for_recording()`, which
-resets recognition audio and invalidates old predictions once per pause, including
-results from an inference still running. Fresh audio resumes recognition after
-recording is no longer busy. No empty audio call is used as a lifecycle signal.
+Before allocating a 32,000-byte clip, the recorder calls
+`microphonePauseRecognitionForRecording()`. The recognizer detaches and frees
+its 32,640-byte rolling window and invalidates pending predictions. An in-flight
+inference can finish on its own snapshot. The microphone controller continues
+draining I2S during USB transmission.
+
+The recorder frees the clip after the final PCM packet, on cancellation, or
+on error or timeout. The END packet only needs the sample count and checksum.
+Once recording is idle, recognition allocates a fresh window on the next audio
+input and collects one second of new samples. If the allocation fails it logs
+the problem and retries once per second. No restart is required between clips.
 
 ## Recording protocol V1
 
@@ -249,29 +271,41 @@ vstop
 `vlog` enables detailed live voice decisions, `vstat` reports the trace state,
 and `vstop` stops and drains it. These commands are manual: the monitor does not
 send them automatically. Send `vstop` before closing the monitor with Ctrl+C.
-Ordinary serial output continues to be saved until the monitor closes. If the
+PlatformIO saves the text it receives until the monitor closes. If the
 monitor was closed while a trace was enabled, check `vstat` when reconnecting;
 stop that session before starting another. Close the monitor before dataset
 recording or upload so another tool can use COM13.
 
-The firmware path is unchanged:
+During `vlog`, the serial monitor and its file show detailed voice trace rows,
+trace markers, `vstat`, `voicestatus`, stale-inference notices and direct errors.
+The firmware suppresses ordinary output, including duplicate voice summaries,
+OLED acknowledgements, microphone updates and BLE status text. Those messages
+do not occupy queue slots, increase drop counts or replay later. The commands
+themselves still run. Text already queued before `vlog` drains before `LOG_BEGIN`.
+Normal output resumes after `LOG_END` in the serial stream.
 
 ```text
+ordinary status -> queueSerialText / queueSerialFormat -> output/log.cpp
 voice_model.cpp -> executeCommand("log", information)
-  -> commands/voice_log.cpp -> output/log.cpp
-  -> USB serial -> PlatformIO log2file -> computer text log
+                -> commands/voice_log.cpp -> output/log.cpp
+flow_control.cpp -> updateLog() -> USB serial -> PlatformIO log2file
 ```
 
-`output/log.cpp` copies single-line messages into eight fixed queue slots and
-attempts one complete serial line per update when TX space is available. It
-retains recording transport guards, sequence numbers, drop counts and deferred
-stop/drain handling. It has no filesystem or PCM buffer. Other modules can use
-`executeCommand("log", "temperature,23.5")`; the command adapters use the
-independent `Log` target. No prediction-polling observer was added.
+The shared queue holds eight entries of up to 224 bytes each, including line
+endings. Each eligible loop checks USB space and tries one write. Short writes
+resume from the unsent byte. Recording pauses the queue until the binary transfer
+ends. Errors can still print directly and may appear before older queued text.
+
+`vstat` reports shared queue occupancy in `pending`, trace counts in `received`
+and `dropped`, and ordinary messages rejected since boot in `message_drops`.
+Long stalls can fill the queue. `vlog` needs four free slots for its opening
+records. If it reports `LOG_ERROR,queue_full`, let the queue drain before retrying.
+Wait for `LOG_END` after `vstop` before closing the monitor.
 
 Detailed voice rows include labels, confidence/margin, confirmation counts, the
 blocking gate, audio-window end/age, feature/inference time, newly computed rows,
-duplicate state and capture epoch. `cooldown_ms` reports remaining block time
+duplicate state and capture epoch. The `duplicate` field describes the gate before
+dispatch. A newly accepted label reports zero. `cooldown_ms` reports remaining block time
 before that result; `cooldown` identifies blocked mapped predictions. An
 accepted result means command dispatch, not optical display completion. Failed,
 stale or invalidated jobs may only appear in existing rate-limited error text.
@@ -279,7 +313,7 @@ Reject-label results remain suppressed outside an enabled trace.
 
 Live recognition needs two matching qualifying results from B=37.890625% through
 A=80.46875%, or one strictly above A. Margin >=0.15, mapping, duplicate and the
-250 ms global block checks apply. VLOG_CONFIG reports the effective runtime
+500 ms global block checks apply. VLOG_CONFIG reports the effective runtime
 thresholds rather than the original exported 0.8 threshold. File capture does not change those rules. Do not use `test` or dataset
 recording when diagnosing the normal live path, as they intentionally pause it.
 
@@ -298,9 +332,8 @@ service and uses the existing single graphics buffer. Shorter text clears the
 old text; modes, failed/partial updates and replacement requests remain handled.
 Unknown/mode-controlled RAM is refreshed fully before normal partial updates.
 
-`output/display_config.h` holds the fixed 400 kHz clock. The controller always
-uses partial uploads with brief hiding: keeping the display on saved only about
-1 ms and did not receive a confirmed physical visual check. An I2C acknowledgement
+`output/display_config.h` holds the fixed 400 kHz clock. The controller hides
+during still-image uploads. Only consecutive animation frames skip blanking. An I2C acknowledgement
 alone cannot confirm pixels.
 
 [Measured comparison and limitations](docs/OLED_PERFORMANCE.md): typical warmed
@@ -310,3 +343,20 @@ artificial ~40 requests/second replacement stress still caused capture errors.
 Benchmark environments, commands, policy switches and dedicated timing scripts
 have been removed from this checkout. Historical results and source backups are
 retained for reference; no benchmark code is needed for the selected behavior.
+
+
+## Bluetooth light-bar control
+
+Confirmed voice commands keep their immediate OLED output and queue the matching
+external light-bar action. The latest different command must settle for 650 ms
+before BLE transmission; recognition retains its separate 500 ms block. The
+manual voice `test` command still only displays its prediction.
+
+The ESP advertises `VoiceCmd-ESP32` for laptop music levels and connects directly
+to the configured light bar. This is independent of the old light_control app.
+Serial commands include `ble_status`, `ble_light light_on`, `light_off`,
+`red_light`, `green_light`, `blue_light`, `evening_light`, `music_mode`,
+`brightness_high`, `brightness_mid`, `brightness_low` and `white_light`.
+Onboard `on`/`off` LED commands keep their original meaning.
+
+See [Bluetooth setup, packet format and limitations](docs/BLUETOOTH.md).

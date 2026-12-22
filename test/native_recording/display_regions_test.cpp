@@ -68,6 +68,18 @@ int main() {
   assert(sentBytes - before == 102 * 2);
   frame.fill(0); before = sentBytes; complete();
   assert(sentBytes - before == 10);
+  // Animation enters normally, then moves without power cycling or trailing pixels.
+  paint(4, 42, 0, 2);
+  assert(requestDisplayFrame(DisplayFrame::Animation)); finish();
+  assert(displayOn && frame == ram);
+  before = sentBytes;
+  paint(6, 44, 1, 3);
+  assert(requestDisplayFrame(DisplayFrame::Animation));
+  while (displayUpdatePending()) { step(); assert(displayOn); }
+  assert(frame == ram && sentBytes - before == 40 * 3);
+  failedChunks = 3;
+  assert(requestDisplayFrame(DisplayFrame::Animation)); finish();
+  assert(!displayAnimationActive());
   // First/last columns, both physical end pages, and an interrupted update.
   paint(0, 128, 0, 8); assert(requestDisplayFrame());
   for (unsigned i = 0; i < 7; ++i) step();

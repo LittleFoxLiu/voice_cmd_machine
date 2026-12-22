@@ -1,13 +1,15 @@
 #include "control/command_handler.h"
+#include "control/microphone_control.h"
 
 #include <Arduino.h>
 
 #include "output/display_control.h"
-#include "output/monitor.h"
+#include "output/display_config.h"
 
 namespace {
 void run() {
-  const uint8_t commands[] = {0xAE};  // OLED display power off.
+  setQuietDisplayTimer(false);
+  constexpr uint8_t commands[] = {DisplayMode::POWER_OFF};
   if (!requestDisplayMode(commands, sizeof(commands))) {
     Serial.println("Display: could not turn off.");
   }

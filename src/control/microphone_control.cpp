@@ -6,6 +6,7 @@
 #include "control/commands.h"
 #include "commands/voice_test.h"
 #include "input/audio_capture.h"
+#include "output/log.h"
 #include "voice/recording.h"
 #include "voice/voice_model.h"
 
@@ -13,7 +14,7 @@ namespace {
 namespace Config = MicrophoneControlConfig;
 constexpr size_t WINDOW_FRAMES = 0x0100;
 constexpr size_t READ_FRAMES = 0x0100;
-constexpr uint8_t MAX_READS_PER_LOOP = 0x02;
+constexpr uint8_t MAX_READS_PER_SERVICE = 0x02;
 constexpr unsigned long REPORT_INTERVAL_MS = 0x03E8;
 constexpr uint64_t CALIBRATION_FRAMES =
     static_cast<uint64_t>(Config::SAMPLE_RATE_HZ) *
@@ -41,7 +42,7 @@ float loudThreshold = 0;
 uint64_t calibrationFrames = 0;
 bool backgroundCalibrated = false;
 SoundState soundState = SoundState::Quiet;
-bool quietOffSubmitted = false;
+bool idleTimerArmed = true;
 bool quietResetPending = false;
 unsigned long quietSince = 0;
 unsigned long lastLevelReport = 0;
@@ -78,7 +79,7 @@ void evaluateWindow(unsigned long now) {
       backgroundCalibrated = true;
       soundState = SoundState::Quiet;
       quietSince = now;
-      Serial.printf("INMP441: background peak %.1f; loud threshold %.1f.\n",
+      queueSerialFormat("INMP441: background peak %.1f; loud threshold %.1f.\n",
                     backgroundPeak, loudThreshold);
     }
     return;
@@ -89,23 +90,18 @@ void evaluateWindow(unsigned long now) {
                                    ? SoundState::Loud : SoundState::Quiet;
   if (nextState != soundState) {
     soundState = nextState;
-    if (soundState == SoundState::Loud) {
-      // Loudness only resets quiet tracking; it must never overwrite voice text.
-      quietOffSubmitted = false;
-    } else {
-      quietSince = now;
-    }
+    if (soundState == SoundState::Quiet) quietSince = now;
   }
 
-  if (soundState == SoundState::Quiet && !quietOffSubmitted &&
-      now - quietSince >= Config::QUIET_DISPLAY_OFF_MS) {
-    quietOffSubmitted = true;
-    executeCommand("dark");
-    Serial.println("Microphone: quiet timeout; display off.");
+  if (idleTimerArmed && soundState == SoundState::Quiet &&
+      now - quietSince >= Config::DISPLAY_IDLE_MS) {
+    idleTimerArmed = false;
+    executeCommand("foxz");
+    queueSerialText("Microphone: quiet timeout, starting FOXZ.\r\n");
   }
 
   if (Config::LOG_LEVELS && now - lastLevelReport >= REPORT_INTERVAL_MS) {
-    Serial.printf("Microphone peak: %.1f; background: %.1f; threshold: %.1f; %s.\n",
+    queueSerialFormat("Microphone peak: %.1f; background: %.1f; threshold: %.1f; %s.\n",
                   lastPeak, backgroundPeak, loudThreshold,
                   soundState == SoundState::Loud ? "loud" : "quiet");
     lastLevelReport = now;
@@ -118,7 +114,7 @@ bool initializeMicrophoneControl() {
     return true;
   }
 
-  if (!audio_capture_init() || !audio_capture_start()) {
+  if (!audio_capture_start()) {
     Serial.printf("INMP441: I2S initialization failed (code %d).\n", audio_capture_last_error());
     return false;
   }
@@ -132,14 +128,14 @@ bool initializeMicrophoneControl() {
   calibrationFrames = 0;
   backgroundCalibrated = false;
   soundState = SoundState::Quiet;
-  quietOffSubmitted = false;
+  idleTimerArmed = true;
   quietResetPending = false;
   quietSince = startedAt;
   lastLevelReport = startedAt;
   errorReported = false;
   microphoneReady = true;
-  Serial.println("INMP441 input initialized: SD=GPIO5, SCK=GPIO6, WS=GPIO7, left channel.");
-  Serial.printf("INMP441: keep surroundings quiet for %lu ms of background calibration after warmup.\n",
+  queueSerialText("INMP441 input initialized: SD=GPIO5, SCK=GPIO6, WS=GPIO7, left channel.\r\n");
+  queueSerialFormat("INMP441: keep surroundings quiet for %lu ms of background calibration after warmup.\n",
                 Config::BACKGROUND_CALIBRATION_MS);
   return true;
 }
@@ -151,7 +147,7 @@ void handleMicrophoneControl() {
 
   // Poll DMA without waiting; serial input and active commands keep running.
   // Process a bounded number of buffers even when audio has accumulated.
-  for (uint8_t read = 0; read < MAX_READS_PER_LOOP; ++read) {
+  for (uint8_t read = 0; read < MAX_READS_PER_SERVICE; ++read) {
     const size_t count = audio_capture_read(samples, READ_FRAMES);
     if (audio_capture_last_error() != 0) {
       const unsigned long now = millis();
@@ -180,25 +176,23 @@ void handleMicrophoneControl() {
       // Missing audio is not evidence of quiet. Start a fresh five-second
       // interval only when actual samples resume after a capture failure.
       quietSince = millis();
-      quietOffSubmitted = false;
       soundState = SoundState::Quiet;
       quietResetPending = false;
     }
 
-    // Dataset recording and local inference receive exactly the same signed,
-    // mono 16-bit waveform. Neither opens its own I2S reader.
+    // Route each block to the active consumer only.
     if (voiceTestIsBusy()) {
       processVoiceTestAudio(samples, count);
       resetWindow();
       continue;
     }
-    const bool collecting = recording_is_busy();
-    recording_process_audio(samples, count);
-    voice_model_process_audio(samples, count);
-    if (collecting) {
+    if (recording_is_busy()) {
+      // Continue draining I2S during USB transfer without overwriting the clip.
+      recording_process_audio(samples, count);
       resetWindow();
       continue;
     }
+    voice_model_process_audio(samples, count);
     for (size_t frame = 0; frame < count; ++frame) {
       const int32_t sample = samples[frame];
       sampleSum += sample;
@@ -228,7 +222,7 @@ void microphonePauseRecognitionForRecording() {
   voice_model_pause_for_recording();
 }
 
-void microphoneNoteVoiceActivity() {
-  quietOffSubmitted = false;
+void setQuietDisplayTimer(bool enabled) {
+  idleTimerArmed = enabled;
   quietSince = millis();
 }

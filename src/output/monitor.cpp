@@ -1,6 +1,7 @@
 #include "output/monitor.h"
 
 #include <Arduino.h>
+#include "output/log.h"
 #include <Wire.h>
 #include <Adafruit_SH110X.h>
 
@@ -9,7 +10,7 @@ constexpr uint8_t DISPLAY_SDA_PIN = 3;
 constexpr uint8_t DISPLAY_SCL_PIN = 4;
 constexpr uint8_t DISPLAY_WIDTH = MONITOR_WIDTH;
 constexpr uint8_t DISPLAY_HEIGHT = MONITOR_HEIGHT;
-constexpr uint8_t DISPLAY_ROTATION = 0x02;  // Rotate all drawing by 180 degrees.
+constexpr uint8_t DISPLAY_ROTATION = 0x00;  // Native orientation for the current OLED mounting.
 constexpr uint32_t DISPLAY_I2C_FREQUENCY = DisplayConfig::I2C_FREQUENCY;
 constexpr uint8_t DISPLAY_I2C_ADDRESS = 0x3C;
 constexpr uint8_t DISPLAY_COMMAND_CONTROL = 0x00;  // Following bytes are OLED commands.
@@ -61,7 +62,7 @@ bool initializeDisplay() {
   display.setRotation(DISPLAY_ROTATION);
   displayReady = true;
   display.clearDisplay();
-  Serial.printf("SH1106 OLED at 0x%02X: initialized.\n", DISPLAY_I2C_ADDRESS);
+  queueSerialFormat("SH1106 OLED at 0x%02X: initialized.\n", DISPLAY_I2C_ADDRESS);
   return true;
 }
 

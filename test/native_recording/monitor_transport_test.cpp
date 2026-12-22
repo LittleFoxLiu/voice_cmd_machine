@@ -20,7 +20,7 @@ int main() {
   Wire.beginSuccess = false; assert(!initializeDisplay());
   Wire.beginSuccess = true; FakeOLED::beginSuccess = false; assert(!initializeDisplay());
   FakeOLED::beginSuccess = true; assert(initializeDisplay());
-  assert(getDisplayGraphics() != nullptr && FakeOLED::rotation == 2);
+  assert(getDisplayGraphics() != nullptr && FakeOLED::rotation == 0x00);
   assert(Wire.sda == 3 && Wire.scl == 4 && Wire.frequency == DisplayConfig::I2C_FREQUENCY && FakeOLED::address == 0x3C);
 
   assert(getDisplayBuffer() == FakeOLED::buffer.data());
@@ -67,5 +67,5 @@ int main() {
   assert(Wire.transactions[before].bytes == Wire.transactions[before + 2].bytes);
   assert(sendDisplayCommands(off, sizeof(off)));
   assert(Wire.transactions.back().bytes == std::vector<uint8_t>({0x00, 0xAE}));
-  std::cout << "PASS: SH1106 bounded transport, 180-degree setup, every page/column address, framebuffer bytes, input bounds, and explicit re-addressing after failed/partial transfers.\n";
+  std::cout << "PASS: SH1106 bounded transport, native orientation setup, every page/column address, framebuffer bytes, input bounds, and explicit re-addressing after failed/partial transfers.\n";
 }

@@ -1,14 +1,15 @@
 #include "voice/recording.h"
 
 #include <Arduino.h>
-#include <stdlib.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-#include "input/audio_capture.h"
-#include "control/microphone_control.h"
 #include "control/commands.h"
+#include "control/microphone_control.h"
+#include "input/audio_capture.h"
 #include "input/recording_protocol.h"
+#include "output/log.h"
 
 namespace {
 namespace Protocol = RecordingProtocol;
@@ -46,6 +47,7 @@ void releaseClip() {
   free(clip);
   clip = nullptr;
 }
+
 void finish() {
   setCaptureIndicator(false);
   releaseClip();
@@ -128,7 +130,11 @@ void advancePacket() {
     case RecordingState::Begin: state = RecordingState::Pcm; break;
     case RecordingState::Pcm:
       sentSamples += (packetBytes - Protocol::HEADER_BYTES) / 0x02;
-      if (sentSamples == captured) state = RecordingState::End;
+      if (sentSamples == captured) {
+        // END needs only the sample count and the previously calculated CRC.
+        releaseClip();
+        state = RecordingState::End;
+      }
       break;
     case RecordingState::End:
     case RecordingState::Error: finish(); return;
@@ -153,8 +159,6 @@ bool recording_start(const char *requestedLabel, uint32_t requestedNumber) {
   if (!microphoneControlReadyForRecording()) {
     fail("Microphone is unavailable or warming up; retry after initialization."); return false;
   }
-  clip = static_cast<int16_t *>(malloc(AudioCaptureConfig::WINDOW_SAMPLES * sizeof(int16_t)));
-  if (clip == nullptr) { fail("Insufficient heap for the recording buffer."); return false; }
   snprintf(label, sizeof(label), "%s", requestedLabel);
   if (requestedNumber == 0) {
     if (++nextSampleNumber == 0) ++nextSampleNumber;
@@ -163,9 +167,15 @@ bool recording_start(const char *requestedLabel, uint32_t requestedNumber) {
     sampleNumber = requestedNumber;
   }
   captured = sentSamples = 0;
-  captureStarted = millis();
+  // Release the live recognition window before requesting a separate clip.
   state = RecordingState::Capturing;
   microphonePauseRecognitionForRecording();
+  clip = static_cast<int16_t *>(malloc(AudioCaptureConfig::WINDOW_SAMPLES * sizeof(int16_t)));
+  if (!clip) {
+    fail("Insufficient heap for the recording buffer.");
+    return false;
+  }
+  captureStarted = millis();
   setCaptureIndicator(true);
   return true;
 }
@@ -212,8 +222,7 @@ void recording_poll() {
     }
   }
   if (recording_is_busy() && millis() - lastProgress >= TX_STALL_MS) {
-    // A truncated packet is never accepted by the receiver. Release the large
-    // clip immediately; no endless retries if USB has been disconnected.
+    // Free any remaining clip even if the receiver disconnects mid-packet.
     finish();
   }
 }
@@ -222,7 +231,7 @@ bool recording_is_busy() { return state != RecordingState::Idle; }
 bool recording_binary_frame_active() { return packetBytes > 0 && packetSent > 0 && packetSent < packetBytes; }
 
 void recording_report_status() {
-  Serial.printf("Recording: %s; sample_rate=%lu; sample_count=%u; format=pcm_s16le.\n",
+  queueSerialFormat("Recording: %s; sample_rate=%lu; sample_count=%u; format=pcm_s16le.\n",
                 recording_is_busy() ? "busy" : microphoneControlReadyForRecording() ? "ready" : "warming_up_or_unavailable",
                 static_cast<unsigned long>(AudioCaptureConfig::SAMPLE_RATE_HZ),
                 static_cast<unsigned>(AudioCaptureConfig::WINDOW_SAMPLES));

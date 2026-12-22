@@ -14,6 +14,7 @@
 #include <tensorflow/lite/schema/schema_generated.h>
 
 #include "control/commands.h"
+#include "output/log.h"
 #include "voice/recording.h"
 #include "voice/generated/voice_model_data.h"
 #include "voice/voice_features.h"
@@ -29,19 +30,23 @@ namespace Config = VoiceModelConfig;
 namespace Features = VoiceFeatures;
 constexpr size_t MAX_LABELS = 0x20;
 constexpr size_t MAX_MODEL_BYTES = 300 * 1024;
-// Retain one hop beyond the model window so grid alignment never reads samples
-// already overwritten by the newest capture chunk.
-constexpr size_t RING_SAMPLE_COUNT = Features::ALIGNED_RING_SAMPLES;
 static_assert(Config::INFERENCE_STEP_SAMPLES > 0 &&
               Config::INFERENCE_STEP_SAMPLES % Features::FRAME_STEP == 0,
               "Inference cadence must align with the feature hop.");
 
+// The export provides a budget ceiling. The interpreter and allocator must
+// agree on the actual size, which is also reported by voicestatus.
+size_t arenaBytes = 0;
 bool initialized = false;
 bool attempted = false;
-bool paused = false;
+// Only the main loop owns the rolling window. The worker keeps its snapshot.
+constexpr size_t RING_BYTES = Features::ALIGNED_RING_SAMPLES * sizeof(int16_t);
+constexpr unsigned long RING_RETRY_MS = 0x03E8;
+int16_t *ring = nullptr;
+bool ringRetryPending = false;
+unsigned long lastRingAttempt = 0;
 bool testActive = false, testQueued = false;
 uint8_t *arena = nullptr;
-int16_t *ring = nullptr;
 int16_t *snapshot = nullptr;
 float *features = nullptr;
 Features::WindowFeatureCache *extractor = nullptr;
@@ -58,8 +63,6 @@ bool resultReady = false, resultOk = false;
 unsigned long resultAt = 0, jobAt = 0;
 uint32_t audioSamples = 0, jobSamples = 0, resultSamples = 0, resultComputedFrames = 0;
 VoicePrediction result = {};
-VoicePrediction publicPrediction = {};
-bool publicReady = false;
 Features::AlignedPcmWindow audioWindow;
 uint64_t scheduledEnd = 0, jobWindowStart = 0;
 VoiceRecognition::AcceptanceFilter acceptance;
@@ -83,7 +86,7 @@ void releaseMemory() {
   delete[] features; features = nullptr;
   heap_caps_free(snapshot); snapshot = nullptr;
   heap_caps_free(ring); ring = nullptr;
-  heap_caps_free(arena); arena = nullptr;
+  heap_caps_free(arena); arena = nullptr; arenaBytes = 0;
 }
 
 bool failInitialization(const char *message) {
@@ -96,11 +99,31 @@ void resetCapture() {
   audioWindow.reset(ring);
   scheduledEnd = 0;
   acceptance.reset();
-  publicReady = false;
   portENTER_CRITICAL(&resultLock);
   ++captureEpoch;
   resultReady = false;
   portEXIT_CRITICAL(&resultLock);
+}
+
+bool allocateRing() {
+  ring = static_cast<int16_t *>(heap_caps_malloc(RING_BYTES, MALLOC_CAP_8BIT));
+  return ring != nullptr;
+}
+
+bool resumeCapture() {
+  if (ring) return true;
+  if (recording_is_busy()) return false;
+  const unsigned long now = millis();
+  if (ringRetryPending && now - lastRingAttempt < RING_RETRY_MS) return false;
+  if (!allocateRing()) {
+    lastRingAttempt = now;
+    if (!ringRetryPending) Serial.println("Voice: cannot restore audio window, retrying.");
+    ringRetryPending = true;
+    return false;
+  }
+  ringRetryPending = false;
+  resetCapture();
+  return true;
 }
 
 bool queueWindowInference(const Features::WindowPosition &position) {
@@ -116,7 +139,7 @@ bool queueWindowInference(const Features::WindowPosition &position) {
   }
   portEXIT_CRITICAL(&resultLock);
   if (!schedule) return false;
-  // Only this loop writes ring; the worker reads a stable separate snapshot.
+  // The worker reads only its own snapshot, even if recording starts mid-job.
   if (!audioWindow.copyLatest(snapshot, Features::SAMPLE_COUNT)) {
     portENTER_CRITICAL(&resultLock);
     jobBusy = false;
@@ -167,7 +190,6 @@ void inferenceWorker(void *) {
       prediction.command = Data::commands[best];
       prediction.confidence = bestScore;
       prediction.margin = bestScore - secondScore;
-      prediction.is_production = Data::is_production;
     }
     portENTER_CRITICAL(&resultLock);
     result = prediction;
@@ -189,7 +211,7 @@ bool voice_model_init() {
   if (attempted) return initialized;
   attempted = true;
   if (Data::model_size == 0) {
-    Serial.println("Voice: no trained model installed; recording and quiet monitoring are ready.");
+    queueSerialText("Voice: no trained model installed; recording and quiet monitoring are ready.\r\n");
     return false;
   }
   if (Data::model_size > MAX_MODEL_BYTES || Data::label_count < 2 ||
@@ -221,19 +243,22 @@ bool voice_model_init() {
   if (Data::tensor_arena_bytes < 0x1000 || Data::tensor_arena_bytes > Config::MAX_TENSOR_ARENA_BYTES)
     return failInitialization("tensor arena exceeds configured memory budget");
 
+  arenaBytes = Data::tensor_arena_bytes < Config::RUNTIME_ARENA_BYTES
+                   ? Data::tensor_arena_bytes : Config::RUNTIME_ARENA_BYTES;
   const uint32_t heapBefore = ESP.getFreeHeap();
-  arena = static_cast<uint8_t *>(heap_caps_aligned_alloc(16, Data::tensor_arena_bytes, MALLOC_CAP_8BIT));
-  ring = static_cast<int16_t *>(heap_caps_malloc(RING_SAMPLE_COUNT * sizeof(int16_t), MALLOC_CAP_8BIT));
+  arena = static_cast<uint8_t *>(heap_caps_aligned_alloc(16, arenaBytes, MALLOC_CAP_8BIT));
+  if (!arena || !allocateRing())
+    return failInitialization("not enough contiguous RAM for model and audio window");
   snapshot = static_cast<int16_t *>(heap_caps_malloc(Features::SAMPLE_COUNT * sizeof(int16_t), MALLOC_CAP_8BIT));
   extractor = new (std::nothrow) Features::WindowFeatureCache();
   features = new (std::nothrow) float[Features::FEATURE_COUNT];
-  if (!arena || !ring || !snapshot || !extractor || !features)
+  if (!snapshot || !extractor || !features)
     return failInitialization("not enough contiguous RAM for inference buffers");
   if (resolver.AddConv2D() != kTfLiteOk || resolver.AddDepthwiseConv2D() != kTfLiteOk ||
       resolver.AddAveragePool2D() != kTfLiteOk || resolver.AddFullyConnected() != kTfLiteOk ||
       resolver.AddReshape() != kTfLiteOk || resolver.AddSoftmax() != kTfLiteOk)
     return failInitialization("could not register model operators");
-  interpreter = new (interpreterStorage) tflite::MicroInterpreter(model, resolver, arena, Data::tensor_arena_bytes);
+  interpreter = new (interpreterStorage) tflite::MicroInterpreter(model, resolver, arena, arenaBytes);
   if (interpreter->AllocateTensors() != kTfLiteOk)
     return failInitialization("TFLM tensor allocation failed");
   if (interpreter->inputs_size() != 1 || interpreter->outputs_size() != 1)
@@ -253,12 +278,11 @@ bool voice_model_init() {
     return failInitialization("could not start the inference worker");
   audioWindow.reset(ring);
   initialized = true;
-  Serial.printf("Voice: %u labels, model %u bytes, arena %u/%u bytes, heap %u -> %u, largest block %u.\n",
+  queueSerialFormat("Voice: %u labels, model %u bytes, arena %u/%u bytes, heap %u -> %u, largest block %u.\n",
                 Data::label_count, Data::model_size, static_cast<unsigned>(interpreter->arena_used_bytes()),
-                static_cast<unsigned>(Data::tensor_arena_bytes),
+                static_cast<unsigned>(arenaBytes),
                 static_cast<unsigned>(heapBefore), static_cast<unsigned>(ESP.getFreeHeap()),
                 static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));
-  if (!Data::is_production) Serial.println("Voice: synthetic diagnostic model; hardware command dispatch is disabled.");
   return true;
 }
 
@@ -268,8 +292,7 @@ void voice_model_process_audio(const int16_t *samples, size_t count) {
     voice_model_pause_for_recording();
     return;
   }
-  if (paused) { resetCapture(); paused = false; }
-  if (!samples || count == 0) return;
+  if (!samples || count == 0 || !resumeCapture()) return;
   audioSamples += static_cast<uint32_t>(count);
   if (!audioWindow.append(samples, count)) return;
   if (testActive) return;  // The controller supplies exactly one test clip.
@@ -289,7 +312,13 @@ void voice_model_poll() {
   uint32_t sampleEnd = 0, computedFrames = 0;
   portENTER_CRITICAL(&resultLock);
   if (resultReady) {
-    prediction = result; ready = true; ok = resultOk; epoch = resultEpoch; at = resultAt; sampleEnd = resultSamples; computedFrames = resultComputedFrames;
+    prediction = result;
+    ready = true;
+    ok = resultOk;
+    epoch = resultEpoch;
+    at = resultAt;
+    sampleEnd = resultSamples;
+    computedFrames = resultComputedFrames;
     resultReady = false;
   }
   portEXIT_CRITICAL(&resultLock);
@@ -298,7 +327,8 @@ void voice_model_poll() {
   if (Config::RESULT_MAX_AGE_MS > 0 && now - at > Config::RESULT_MAX_AGE_MS) {
     acceptance.reset();
     if (now - lastLogAt >= Config::LOG_INTERVAL_MS) {
-      Serial.printf("Voice: discarded stale inference (%lu ms since the audio window).\n", now - at);
+      queueSerialFormat(SerialTextKind::Diagnostic,
+                        "Voice: discarded stale inference (%lu ms since the audio window).\n", now - at);
       lastLogAt = now;
     }
     return;
@@ -317,60 +347,57 @@ void voice_model_poll() {
   const VoiceRecognition::Decision decision = acceptance.process(
       index, prediction.confidence, prediction.margin, hasCommand, Data::is_production,
       static_cast<uint32_t>(now));
-  if (decision.accepted) {
-    executeCommand(prediction.command, prediction.label);
-    prediction.accepted = true;
-  }
-  // Decisions and diagnostics both follow the command dispatcher. The block
-  // suppresses confirmations only; microphone service and inference continue.
-  char information[0xC0];
-  const int length = snprintf(information, sizeof(information),
-      "VLOG,%lu,%s,%.6f,%.6f,%u,%s,%lu,%lu,%lu,%lu,%lu,%lu,%u,%lu",
-      static_cast<unsigned long>(now), prediction.label, prediction.confidence, prediction.margin,
-      static_cast<unsigned>(decision.confirmations), decision.reason, static_cast<unsigned long>(sampleEnd), now - at,
-      static_cast<unsigned long>(prediction.feature_us), static_cast<unsigned long>(prediction.inference_us),
-      static_cast<unsigned long>(computedFrames), static_cast<unsigned long>(decision.blockRemainingMs),
-      decision.duplicate ? 1u : 0u,
-      static_cast<unsigned long>(captureEpoch));
-  if (length > 0 && static_cast<size_t>(length) < sizeof(information)) executeCommand("log", information);
-  publicPrediction = prediction; publicReady = true;
-  // Reject labels have no command mapping and do not produce result logs.
-  if (hasCommand && (prediction.accepted || now - lastLogAt >= Config::LOG_INTERVAL_MS)) {
-    Serial.printf("Voice%s: %s %.3f (margin %.3f), features %lu us, inference %lu us, %s.\n",
-                  Data::is_production ? "" : " diagnostic", prediction.label,
-                  prediction.confidence, prediction.margin,
-                  static_cast<unsigned long>(prediction.feature_us),
-                  static_cast<unsigned long>(prediction.inference_us),
-                  prediction.accepted ? "command executed" : "no command executed");
+  if (decision.accepted) executeCommand("recognized", prediction.label);
+
+  // Avoid formatting trace rows and looking up the log handler in normal operation.
+  if (serialTraceFocused()) {
+    char information[0xC0];
+    const int length = snprintf(information, sizeof(information),
+        "VLOG,%lu,%s,%.6f,%.6f,%u,%s,%lu,%lu,%lu,%lu,%lu,%lu,%u,%lu",
+        static_cast<unsigned long>(now), prediction.label, prediction.confidence, prediction.margin,
+        static_cast<unsigned>(decision.confirmations), decision.reason, static_cast<unsigned long>(sampleEnd), now - at,
+        static_cast<unsigned long>(prediction.feature_us), static_cast<unsigned long>(prediction.inference_us),
+        static_cast<unsigned long>(computedFrames), static_cast<unsigned long>(decision.blockRemainingMs),
+        decision.duplicate ? 1u : 0u,
+        static_cast<unsigned long>(captureEpoch));
+    if (length > 0 && static_cast<size_t>(length) < sizeof(information)) executeCommand("log", information);
+  } else if (hasCommand && (decision.accepted || now - lastLogAt >= Config::LOG_INTERVAL_MS)) {
+    queueSerialFormat("Voice: %s %.3f (margin %.3f), features %lu us, inference %lu us, %s.\n",
+                      prediction.label, prediction.confidence, prediction.margin,
+                      static_cast<unsigned long>(prediction.feature_us),
+                      static_cast<unsigned long>(prediction.inference_us),
+                      decision.accepted ? "command executed" : "no command executed");
     lastLogAt = now;
   }
-}
-
-bool voice_model_predict(VoicePrediction *prediction) {
-  if (!prediction || !publicReady) return false;
-  *prediction = publicPrediction; publicReady = false; return true;
 }
 
 bool voice_model_is_enabled() { return initialized && Data::is_production; }
 
 void voice_model_pause_for_recording() {
-  if (!initialized || paused) return;
-  // Incrementing the capture epoch also invalidates results from a running job.
+  if (!initialized || !recording_is_busy()) return;
+  ringRetryPending = false;
+  if (!ring) return;
+  // Detach before freeing. A running inference reads only its own snapshot,
+  // and resetCapture invalidates its pending result.
+  int16_t *previous = ring;
+  ring = nullptr;
   resetCapture();
-  paused = true;
+  heap_caps_free(previous);
 }
 
 void voice_model_reset_audio() {
   if (!initialized) return;
   resetCapture();
-  paused = recording_is_busy();
 }
 
 bool voice_model_begin_test() {
   if (!initialized || testActive || recording_is_busy()) return false;
-  // A previous job may finish, but its epoch cannot match the diagnostic clip.
-  resetCapture();
-  paused = false;
+  // A test can arrive before the first live samples after recording.
+  if (!ring) {
+    if (!resumeCapture()) return false;
+  } else {
+    resetCapture();
+  }
   testActive = true;
   testQueued = false;
   return true;
@@ -411,13 +438,13 @@ void voice_model_end_test() {
   if (!initialized || !testActive) return;
   testActive = testQueued = false;
   resetCapture();
-  paused = recording_is_busy();
 }
 
 void voice_model_report_status() {
-  Serial.printf("VOICE_STATUS initialized=%u production=%u model_bytes=%u arena_budget=%lu arena_used=%lu step_samples=%lu max_age_ms=%lu mel_bins=%u feature_count=%u fft_fixed=%u cpu_mhz=%lu heap=%lu largest=%lu\n",
+  queueSerialFormat(SerialTextKind::Diagnostic,
+                    "VOICE_STATUS initialized=%u production=%u model_bytes=%u arena_budget=%lu arena_used=%lu step_samples=%lu max_age_ms=%lu mel_bins=%u feature_count=%u fft_fixed=%u cpu_mhz=%lu heap=%lu largest=%lu\n",
                 initialized ? 1u : 0u, Data::is_production ? 1u : 0u, Data::model_size,
-                static_cast<unsigned long>(Data::tensor_arena_bytes),
+                static_cast<unsigned long>(arenaBytes),
                 static_cast<unsigned long>(interpreter ? interpreter->arena_used_bytes() : 0),
                 static_cast<unsigned long>(Config::INFERENCE_STEP_SAMPLES), Config::RESULT_MAX_AGE_MS,
                 static_cast<unsigned>(Features::MEL_BINS), static_cast<unsigned>(Features::FEATURE_COUNT),
