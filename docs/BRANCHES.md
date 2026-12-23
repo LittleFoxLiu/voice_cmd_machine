@@ -1,52 +1,32 @@
-# Retained branches
-
-The three normal branches remain, with a dedicated calibration experiment branch:
+# Branch guide
 
 | Branch | Purpose |
-|---|---|
-| `main` | Integrated current integer64 application/training workflow. |
-| `feature/voice-integer-fft` | Active development branch; selected checkout. |
-| `backup/integer-fft-20261220` | Preserved pre-calibration baseline from the 2026-12-20 consolidation. |
-| `experiment/voice-acceptance-20261220` | Recorded replay/search tools and results, kept separate from production. |
+| --- | --- |
+| developing | Active firmware development. Renamed from feature/voice-integer-fft. |
+| main | Integrated production implementation from developing, preserving the model previously selected on main. |
+| backup/integer-fft-20261220 | Frozen December 20 baseline. |
 
-`main` and `feature/voice-integer-fft` include the selected production acceptance
-filter. The backup stays at its original consolidation tip; do not move it to
-experiment results. Temporary experiment tools are excluded from production.
-No remote branches were deleted or pushed. Continue on the integer feature branch.
+The completed local experiment branches were archived and removed. Their useful
+production implementations were already in development and have been merged
+into main. Temporary experiment instrumentation was excluded.
 
-## Current configuration
+| Completed experiment | Disposition |
+| --- | --- |
+| voice-acceptance-20261220 | Keep the production filter, with the later user-selected 500 ms block. Do not restore the older 250 ms setting. |
+| ble-bridge-20261221 | Keep the production integration. The 650 ms wait remains provisional, with full live radio validation outstanding. |
+| logger-backpressure-20261222 | Keep queued output. Host tests support bounded writes during congestion. |
+| logger-board-20261222 | Keep queued output for microphone continuity under stalled USB. Do not merge benchmark instrumentation. |
+| pcm-heap-20261222 | Keep separate buffer allocation and release. The recorded 140-cycle test showed no progressive heap loss. |
 
-Firmware contains only the integer FFT backend, 64 Mel bands, a one-second
-16 kHz PCM16 window and a configured 20 ms window stride. One recognition worker,
-latest-window scheduling and aligned overlapping-feature reuse remain in place.
-The stride is a request interval, not the measured processing rate. The old
-624 ms stale-result cutoff remains disabled. Confirmation requires two matching
-qualifying results in [0.37890625,0.8046875], or one strictly above 0.8046875,
-always with margin >=0.15. A 500 ms global command block follows acceptance, selected by the user on 2026-12-21;
-weak scores no longer rearm duplicate suppression. See [calibration](VOICE_ACCEPTANCE.md).
+Recovery bundle and original refs are under
+../voice_recog/artifacts/diagnostics/branch_cleanup_20261223/.
+The experiment worktrees remain detached so their files and raw artifacts are
+preserved. The old incremental and timeshare checkouts also remain detached.
 
-The December 20 branch snapshot predates the December 21 detail64 export.
-Use [the generated metadata](../src/voice/generated/model_metadata.json) in the
-checkout under review to identify its model.
-The training float32 radix-2 reference remains: it defines the model frontend and
-is not a second firmware FFT backend. Integer/reference compatibility checks
-remain separate host tools. The manual voice `test` command is retained.
+Main and developing can carry different model revisions. Main's existing
+generated model bytes and metadata were retained together during integration.
+Both model archive catalogs were combined. Uncommitted model changes in the
+active developing checkout were preserved and were not included in the merge.
 
-## Recovery and historical experiments
-
-The old local float FFT branches and `backup/voice-latency-20261213` were removed.
-Before consolidation, both repositories' complete refs and existing stashes were
-saved in verified Git bundles, with working-source ZIP snapshots and a ref/hash
-manifest. They are under:
-
-`voice_recog/artifacts/diagnostics/branch_consolidation_20261220_162957/`
-
-Use `voice_cmd_machine-before.bundle` or `voice_recog-before.bundle` for their
-respective histories. `before.json` records the old branch tips. Historical
-experiment worktrees remain detached and were also bundled; their ignored local
-artifacts were preserved. Older reports describe their original configurations,
-including 20 Mel bands, float FFT, 100 ms stride or the former 624 ms age limit;
-those are not the current settings.
-
-This consolidation performed source review only. It did not compile, upload,
-install a model, retrain, or change the image already running on the ESP.
+Only local branches were changed. No remote branches were pushed or deleted.
+No firmware build or upload was performed for this branch cleanup.

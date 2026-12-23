@@ -16,7 +16,7 @@ in their own classified directories and files.
 
 ## Current detail64 model contract
 
-- The checkout remains `feature/voice-integer-fft`. Firmware now contains only
+- The checkout remains `developing`. Firmware now contains only
   the integer FFT backend with the current 64-band detail64 model; do not restore
   the alternate float FFT backend or the removed compile-time selector.
 - `main` integrates the selected current code and `backup/integer-fft-20261220`
