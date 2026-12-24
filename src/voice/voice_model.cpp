@@ -1,3 +1,5 @@
+#include "voice/wake_gate.h"
+#include "voice/wake_config.h"
 #include "voice/voice_model.h"
 
 #include <Arduino.h>
@@ -66,6 +68,7 @@ VoicePrediction result = {};
 Features::AlignedPcmWindow audioWindow;
 uint64_t scheduledEnd = 0, jobWindowStart = 0;
 VoiceRecognition::AcceptanceFilter acceptance;
+VoiceRecognition::WakeGate wakeGate;
 unsigned long lastLogAt = 0;
 
 bool matchesFeatureContract() {
@@ -99,6 +102,7 @@ void resetCapture() {
   audioWindow.reset(ring);
   scheduledEnd = 0;
   acceptance.reset();
+  wakeGate.reset();
   portENTER_CRITICAL(&resultLock);
   ++captureEpoch;
   resultReady = false;
@@ -343,11 +347,26 @@ void voice_model_poll() {
   int index = -1;
   for (size_t i = 0; i < Data::label_count; ++i)
     if (prediction.label == Data::labels[i]) { index = static_cast<int>(i); break; }
+  // The wake word arms one command opportunity. It never dispatches a command.
+  if (strcmp(prediction.label, WakeConfig::LABEL) == 0) {
+    if (wakeGate.observeWake(prediction.confidence, prediction.margin, static_cast<uint32_t>(now))) {
+      acceptance.reset();
+      queueSerialText("Voice: wake word accepted; listening for one command.\n");
+    }
+    return;
+  }
+  if (!wakeGate.listening(static_cast<uint32_t>(now))) {
+    acceptance.clearConfirmation();
+    return;
+  }
   const bool hasCommand = prediction.command != nullptr && prediction.command[0] != '\0';
   const VoiceRecognition::Decision decision = acceptance.process(
       index, prediction.confidence, prediction.margin, hasCommand, Data::is_production,
       static_cast<uint32_t>(now));
-  if (decision.accepted) executeCommand("recognized", prediction.label);
+  if (decision.accepted) {
+    wakeGate.consume();
+    executeCommand("recognized", prediction.label);
+  }
 
   // Avoid formatting trace rows and looking up the log handler in normal operation.
   if (serialTraceFocused()) {

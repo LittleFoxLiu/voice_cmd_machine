@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "model_sha256": "89bda212bda0c15acd15c7ed74fd3f25b72d73e2a33e872258c689f5f19eef2d",
+  "model_sha256": "dcc3233c13a9aa4891a0693f942e9b183cc9547be83cdb58a579021e76e651aa",
   "model_bytes": 125720,
   "feature_sha256": "fafd531da6ec8a85001c4b50c5dfc7576e1a16d160a4cd38b233e33d79c61d66",
   "feature": {
@@ -64,14 +64,11 @@
   "is_production": true,
   "provenance": {
     "synthetic": false,
+    "manifest": "C:\\Users\\Gary Liu\\Desktop\\voice_recog\\artifacts\\training_runs\\20261223_150742_00f466\\dataset_manifest.json",
     "training_recipe": "detail64",
-    "adopted_from": "C:\\Users\\Gary Liu\\Desktop\\voice_recog\\artifacts\\experiments\\20261218_resolution_v1\\detail64",
-    "manifest": "C:\\Users\\Gary Liu\\Desktop\\voice_recog\\artifacts\\training_runs\\adopted_detail64_20261218\\dataset_manifest.json",
-    "best_epoch": 95,
-    "epochs_run": 140,
-    "source_experiment": "C:\\Users\\Gary Liu\\Desktop\\voice_recog\\artifacts\\experiments\\20261218_resolution_v1\\experiment_plan.json",
-    "validation_accuracy": 0.9,
-    "warning": "Desktop-validated real-data model; matching firmware features and device RAM/timing checks required before deployment."
+    "best_epoch": 49,
+    "epochs_run": 94,
+    "warning": "Trained from dataset; validate held-out speakers and real hardware before enabling actions"
   },
   "confidence_threshold": 0.8,
   "tensor_arena_bytes_budget": 98304,
@@ -98,8 +95,8 @@
       1
     ],
     "dtype": "int8",
-    "scale": 0.06853263825178146,
-    "zero_point": 68
+    "scale": 0.08340220898389816,
+    "zero_point": 38
   },
   "output": {
     "shape": [
