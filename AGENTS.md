@@ -76,9 +76,10 @@ in their own classified directories and files.
   owner and returns microphone PCM. Hardware pin configuration belongs in
   `include/input/audio_capture.h`, not in a controller. Neither input adapter
   calls the other.
-- `src/commands/` contains individual command implementations, including display
-  rendering, LED behavior, and recording start/stop/status adapters. New commands
-  follow nearby naming and self-registration patterns.
+- `src/commands/` contains self-registering command adapters grouped by responsibility:
+  `bluetooth/`, `display/`, `led/`, `recording/`, and `voice/`. Put new command
+  implementations in the matching subfolder and keep hardware and processing
+  details in their existing modules.
 - Put each animation's artwork, timing and movement in `src/animations/` with
   its public interface in `include/animations/`. Register a Display command in
   `src/commands/` with an update callback. Start it via `executeCommand`.
@@ -219,7 +220,7 @@ quiet timeout -> executeCommand("foxz") -> FOXZ animation -> queued display fram
   from recognition code. The registered voice callback owns label formatting,
   quiet-timer activity notification, and queuing the display frame.
 - Keep the `test` command's registration, wait/capture/LED state, timeouts,
-  and result dispatch together in `commands/voice_test.cpp`, as requested. Reuse
+  and result dispatch together in `commands/voice/voice_test.cpp`, as requested. Reuse
   its `CommandHandler` update callback through the normal `updateCommands()` loop;
   do not recreate a separate test controller CPP or a test-specific flow tick.
   Its independent `VoiceTest` target prevents recording/status commands from
@@ -318,7 +319,7 @@ quiet timeout -> executeCommand("foxz") -> FOXZ animation -> queued display fram
   after the second microphone service and OLED step. Pause text transmission
   during recording. Ordinary output works without any active logging command.
 - Detailed voice decisions retain the path `voice_model.cpp` ->
-  `executeCommand("log", information)` -> `commands/voice_log.cpp` -> shared queue.
+  `executeCommand("log", information)` -> `commands/voice/voice_log.cpp` -> shared queue.
   The command file owns `vlog`, `vstop`, `vstat`, trace markers, metadata,
   sequence numbers and trace drop accounting. Its update callback finalizes
   stopped traces after their last queued row drains. Enable serial trace focus
@@ -379,9 +380,9 @@ quiet timeout -> executeCommand("foxz") -> FOXZ animation -> queued display fram
 - `src/bluetooth/` owns the bounded command-delivery state, portable light wire
   codec/profile snapshot, and NimBLE transport. Matching headers live in
   `include/bluetooth/`. Whole-program initialization and polling stay in flow_control.
-- `commands/recognized_voice.cpp` fans confirmed labels through the existing
+- `commands/voice/recognized_voice.cpp` fans confirmed labels through the existing
   dispatcher to `voice` (immediate OLED) and `ble_light` (deferred external light).
-  `commands/ble_light.cpp` contains thin command adapters, not radio operations.
+  `commands/bluetooth/ble_light.cpp` contains thin command adapters, not radio operations.
   Keep raw `test`, `hello`, `voice` and reject-label display paths free of BLE actions.
 - Keep recognition's 500 ms block separate from BLE's 650 ms settling timer.
   Latest different confirmed label replaces the pending intent and restarts its

@@ -116,7 +116,7 @@ bytes actually used by the legacy model; future trained models can differ.
   prediction acceptance, and result invalidation.
 - `voice/voice_model_validation.*` checks Dense compatibility before arena
   allocation and optionally checks network and frontend golden vectors at startup.
-- `commands/voice_status.cpp` exposes read-only `voicestatus`. Benchmark telemetry
+- `commands/voice/voice_status.cpp` exposes read-only `voicestatus`. Benchmark telemetry
   and synthetic execution are opt-in; the normal build defaults to both disabled.
 - `scripts/benchmark_voice.py` records raw serial, metrics, recording files and
   display stress events. `--expect-placeholder` checks normal no-model firmware.

@@ -8,9 +8,9 @@ its application, audio DSP, website, recognition code or runtime settings files.
 
 ```
 normal accepted voice -> executeCommand("recognized", label)
-  -> commands/recognized_voice.cpp
+  -> commands/voice/recognized_voice.cpp
      -> executeCommand("voice", label) -> existing immediate OLED request
-     -> executeCommand("ble_light", label) -> commands/ble_light.cpp
+     -> executeCommand("ble_light", label) -> commands/bluetooth/ble_light.cpp
         -> bluetooth/ble_bridge -> command_delivery (one latest intent)
 flow_control -> Bluetooth::update -> bounded transport mailbox
 BLE worker -> light_protocol plan -> SDK AES -> light-bar GATT writes

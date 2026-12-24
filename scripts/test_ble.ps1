@@ -12,7 +12,7 @@ try {
     & $taskDelivery
     if($LASTEXITCODE -ne 0){throw "Delivery tests failed"}
     $taskBridge=Join-Path $taskOut "bridge_test.exe"
-    & $Compiler @taskFlags test/native_ble/bridge_test.cpp src/bluetooth/ble_bridge.cpp src/bluetooth/command_delivery.cpp src/bluetooth/light_protocol.cpp src/control/commands.cpp src/commands/ble_light.cpp src/commands/recognized_voice.cpp test/native_recording/serial_text_stub.cpp -o $taskBridge
+    & $Compiler @taskFlags test/native_ble/bridge_test.cpp src/bluetooth/ble_bridge.cpp src/bluetooth/command_delivery.cpp src/bluetooth/light_protocol.cpp src/control/commands.cpp src/commands/bluetooth/ble_light.cpp src/commands/voice/recognized_voice.cpp test/native_recording/serial_text_stub.cpp -o $taskBridge
     if($LASTEXITCODE -ne 0){throw "Bridge compile failed"}
     & $taskBridge
     if($LASTEXITCODE -ne 0){throw "Bridge tests failed"}

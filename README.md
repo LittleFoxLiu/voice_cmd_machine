@@ -81,22 +81,22 @@ check the running model's allocation, feature dimensions and FFT settings.
 | `src/control/microphone_control.cpp` | Routes PCM to the active consumer and tracks quiet time |
 | `src/input/serial_input.cpp` | Splits each serial line into a keyword and argument string, then calls the dispatcher |
 | `src/control/commands.cpp` | Dispatches registered commands and updates each active target |
-| `src/commands/led.cpp` | Registers both manual LED commands: `on` turns it steadily on and `off` turns it off |
+| `src/commands/led/led.cpp` | Registers both manual LED commands: `on` turns it steadily on and `off` turns it off |
 | `src/control/flow_control.cpp` | Owns initialization order and schedules audio, serial, commands, display, and recording |
 | `src/output/display_control.cpp` | Queues display requests, advances one chunk, replaces old work, and defers retries |
 | `src/output/monitor.cpp` | Initializes the SH1106 and performs one bounded, checked hardware operation |
-| `src/commands/record_*.cpp` | Registered recording start/stop/status handlers; argument validation and calls into the recorder |
+| `src/commands/recording/record_*.cpp` | Registered recording start/stop/status handlers; argument validation and calls into the recorder |
 | `src/voice/recording.cpp` | Bounded clip capture, packet transmission, cancellation and errors |
 | `include/input/recording_protocol.h` | Explicit LE header encoding and CRC32 |
 | `src/voice/voice_features.cpp` | Integer FFT and log-mel frontend checked against the float32 trainer |
 | `src/voice/voice_model.cpp` | TFLM initialization, audio snapshots, inference worker and validation |
 | `src/voice/generated/voice_model_data.cpp` | Adopted detail64 model bytes and matching metadata |
-| `src/commands/display_foxz.cpp` | Registers the `foxz` start and update callbacks |
+| `src/commands/display/display_foxz.cpp` | Registers the `foxz` start and update callbacks |
 | `src/animations/foxz.cpp` | Draws the pixel logo and manages its movement |
-| `src/commands/display_voice.cpp` | Readable recognized-phrase display, Display target only |
-| `src/commands/recognized_voice.cpp` | Routes accepted labels to display and supported light actions |
+| `src/commands/display/display_voice.cpp` | Readable recognized-phrase display, Display target only |
+| `src/commands/voice/recognized_voice.cpp` | Routes accepted labels to display and supported light actions |
 | `src/bluetooth/` | Owns delayed delivery, the light-bar protocol and the BLE worker |
-| `src/commands/voice_log.cpp` | Controls detailed voice traces |
+| `src/commands/voice/voice_log.cpp` | Controls detailed voice traces |
 | `src/output/log.cpp` | Queues serial text and retries partial writes |
 | `scripts/test_recording.ps1` | Ten native regression groups, compiled only on request |
 
@@ -171,7 +171,7 @@ time only for command-mapped labels. `silence`, `noise`, and `unknown` predictio
 do not produce result lines in live recognition or `test`; errors/status output
 remain available.
 
-`src/commands/voice_test.cpp` contains registration, the nonblocking wait,
+`src/commands/voice/voice_test.cpp` contains registration, the nonblocking wait,
 capture state, LED indication, timeouts, and result dispatch. Its existing
 `CommandHandler` update callback is advanced by `updateCommands()` in the normal
 flow loop. A separate `VoiceTest` target keeps recording/status commands from
@@ -287,7 +287,7 @@ Normal output resumes after `LOG_END` in the serial stream.
 ```text
 ordinary status -> queueSerialText / queueSerialFormat -> output/log.cpp
 voice_model.cpp -> executeCommand("log", information)
-                -> commands/voice_log.cpp -> output/log.cpp
+                -> commands/voice/voice_log.cpp -> output/log.cpp
 flow_control.cpp -> updateLog() -> USB serial -> PlatformIO log2file
 ```
 
