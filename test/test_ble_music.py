@@ -29,6 +29,15 @@ class MusicTests(unittest.TestCase):
         self.assertEqual(len(title),255)
         self.assertEqual(len(artist),255)
         self.assertTrue(title.endswith(b'...') and artist.endswith(b'...'))
+    def test_chinese_metadata_and_utf8_boundary(self):
+        frames=module.song_frames('\u4e2d\u6587\u6b4c\u66f2'*40,'\u5468\u6770\u502b',4)
+        title=b''.join(frame[5:] for frame in frames if frame[1]==1)
+        artist=b''.join(frame[5:] for frame in frames if frame[1]==2)
+        self.assertLessEqual(len(title),255)
+        self.assertTrue(title.decode('utf-8').endswith('...'))
+        self.assertEqual(artist.decode('utf-8'),'\u5468\u6770\u502b')
+        self.assertEqual(module.song_frames('\u4e2d\u6587','\u6b4c\u624b',5)[0][5:], '\u4e2d\u6587'.encode('utf-8'))
+        self.assertEqual(module.song_frames('\U0001f3b5\u6b4c','',6)[0][5:], '?\u6b4c'.encode('utf-8'))
     def test_progress_packet(self):
         self.assertEqual(module.progress_frame(50,7),bytes([2,4,7,1,0,50]))
         self.assertEqual(module.progress_frame(None,7),bytes([2,4,7,1,0,255]))

@@ -12,6 +12,7 @@ public:
   uint8_t textSize = 0;
   uint8_t rotation = 0;
   uint8_t getRotation() const { return rotation; }
+  int16_t width() const { return 128; }
   std::vector<uint8_t> bitmap;
   int16_t bitmapX = 0, bitmapY = 0, bitmapW = 0, bitmapH = 0;
   void fillScreen(uint16_t on) { prints.clear(); for (auto &row : pixels) for (bool &pixel : row) pixel = on != 0; }

@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
+#include <U8g2_for_Adafruit_GFX.h>
 #include <cassert>
 #include <iostream>
 #include "control/commands.h"
@@ -149,6 +150,14 @@ int main() {
   assert(chunks.size() == beforeArtistMarquee + 2 * MONITOR_WIDTH / MONITOR_TRANSFER_BYTES);
   for (size_t i = beforeArtistMarquee; i < chunks.size(); ++i)
     assert(chunks[i].offset >= 4 * MONITOR_WIDTH && chunks[i].offset < 6 * MONITOR_WIDTH);
+  const unsigned beforeChinese = chineseGlyphDraws;
+  input(u8"song 中文歌名|周杰倫\n"); finishDisplay();
+  assert(chineseGlyphDraws >= beforeChinese + 2 && litInRows(11, 24) && litInRows(35, 48));
+  input(u8"song 很長很長很長很長的中文歌曲|周杰倫\n"); finishDisplay();
+  const unsigned beforeChineseMotion = chineseGlyphDraws;
+  now += 0x0190; updateCommands();
+  assert(displayUpdatePending() && chineseGlyphDraws > beforeChineseMotion);
+  finishDisplay();
   input("image\n"); assert(displayUpdatePending() && screen.bitmap.size() == 32); finishDisplay();
 
   // Cancel exactly before the old frame would turn the screen back on.

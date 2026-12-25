@@ -11,7 +11,7 @@ void copyField(char *target, size_t capacity, const char *source, char stop) {
   size_t count = 0;
   if (source) while (source[count] && source[count] != stop && count + 1 < capacity) {
     const unsigned char value = static_cast<unsigned char>(source[count]);
-    target[count] = value >= 0x20 && value <= 0x7E ? source[count] : '?';
+    target[count] = value >= 0x20 && value != 0x7F ? source[count] : '?';
     ++count;
   }
   while (count && target[count - 1] == ' ') --count;

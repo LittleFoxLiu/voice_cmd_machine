@@ -110,7 +110,7 @@ once per 20 ms when intended power is on in music mode. Inputs >500 ms old or a
 laptop disconnect produce one neutral wire level (the light protocol uses 1 for
 zero); no stale backlog or synthetic beat. Gain/EQ must be applied by the sender.
 
-Song v2 packet: `[version=2, field, sequence, total, offset, ASCII bytes]`.
+Song v2 packet: `[version=2, field, sequence, total, offset, UTF-8 bytes]`.
 Field 1 is title (up to 255 bytes), field 2 is artist (up to 255), and field 3
 clears the displayed song. The five-byte header leaves at most 15 text bytes
 per write. Both fields must finish with the same sequence before the main loop
@@ -122,7 +122,8 @@ matching sequence. The song animation updates the bottom OLED page without hidin
 a newer voice or dark command keeps control of the display. The title uses 10x13-pixel cells and the artist uses 7x10-pixel cells. Both stay on one
 line and scroll horizontally when wider than the OLED. `NOW PLAYING` sits at the top right. Progress
 uses a 20-character ASCII-style bar such as `[#########---------]`. The 255-byte
-per-field protocol bound covers unusually long names; longer names end in `...`.
+per-field protocol bound covers unusually long names; longer names end in `...`
+at a complete UTF-8 character boundary.
 
 Status bytes: version, flags (initialized=1, light=2, laptop=4, music=8,
 intended-power=16), last error, last music level, last completed label enum
@@ -180,9 +181,12 @@ or the Windows volume-slider setting. `--speaker` selects another output, and
 light bar to react. The song title display is independent of light mode.
 
 Use `song Title|Artist` and then `songprogress 50` over serial to test the
-OLED without Spotify. `song` with no argument clears it. The OLED's built-in font is ASCII, so the
-sender transliterates characters when possible and replaces unsupported text
-with `?`. The sender does not include Spotify credentials or use its Web API.
+OLED without Spotify. `song` with no argument clears it. English names use the
+existing scaled Adafruit glyphs. Non-ASCII names use the separate U8g2 Chinese
+font adapter in `src/output/chinese/`. The sender preserves BMP UTF-8 in bounded
+packets; unsupported font glyphs show `?`. The GB2312 font omits many traditional
+Chinese characters, so this branch is an experiment rather than complete Unicode
+coverage. The sender does not include Spotify credentials or use its Web API.
 This sender has not been exercised against a live Windows media session yet.
 
 To start it automatically after signing in to Windows, run:

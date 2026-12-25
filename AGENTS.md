@@ -16,7 +16,7 @@ in their own classified directories and files.
 
 ## Current detail64 model contract
 
-- The checkout remains `developing`. Firmware now contains only
+- The active Chinese OLED experiment branches from integrated `main`. Firmware contains only
   the integer FFT backend with the current 64-band detail64 model; do not restore
   the alternate float FFT backend or the removed compile-time selector.
 - `main` integrates the selected current code and `backup/integer-fft-20261220`
@@ -426,8 +426,11 @@ quiet timeout -> executeCommand("foxz") -> FOXZ animation -> queued display fram
   owns the bar and updates only its physical OLED page while active; progress
   commands use a separate DisplayData target so voice/dark can replace the song.
   Song layout, scaled one-line marquee motion and ASCII-style bar belong in
-  `animations/song.cpp`; the registered command remains a thin adapter. Names
-  are bounded to 255 bytes per field by the version-2 packet format. Transfer
+  `animations/song.cpp`; the registered command remains a thin adapter. The
+  separate `output/chinese/` adapter draws UTF-8 through U8g2 into the existing
+  framebuffer. Its GB2312 font omits some traditional Chinese glyphs; preserve
+  a visible fallback and keep BLE metadata valid UTF-8. Names are bounded to
+  255 bytes per field by the version-2 packet format. Transfer
   only affected OLED pages and keep the original single framebuffer.
 - Retain pinned NimBLE and SDK AES. Do not change the established wire format,
   gradient MULT acknowledgements or saved-profile power semantics casually.

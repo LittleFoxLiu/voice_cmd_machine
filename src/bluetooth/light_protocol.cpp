@@ -4,6 +4,25 @@
 namespace Bluetooth {
 namespace {
 constexpr const char *NAMES[] = {"light_on", "light_off", "red_light", "green_light", "blue_light", "evening_light", "music_mode", "brightness_high", "brightness_low", "brightness_mid", "white_light"};
+// The chosen U8g2 font API accepts BMP Unicode. Reject malformed or 4-byte
+// sequences before a completed BLE field reaches the song renderer.
+bool validSongUtf8(const char *text) {
+  const auto *bytes = reinterpret_cast<const uint8_t *>(text);
+  for (size_t i = 0; bytes[i]; ) {
+    const uint8_t first = bytes[i];
+    if (first < 0x80) { ++i; continue; }
+    const uint8_t length = first >= 0xC2 && first <= 0xDF ? 2 :
+                           first >= 0xE0 && first <= 0xEF ? 3 : 0;
+    if (!length) return false;
+    for (uint8_t part = 1; part < length; ++part)
+      if (!bytes[i + part] || (bytes[i + part] & 0xC0) != 0x80) return false;
+    if (first == 0xE0 && bytes[i + 1] < 0xA0) return false;
+    if (first == 0xED && bytes[i + 1] >= 0xA0) return false;
+    i += length;
+  }
+  return true;
+}
+
 Packet tagged(const char *tag, uint8_t length) {
   Packet p; p.bytes[0] = length; memcpy(p.bytes + 1, tag, strlen(tag)); return p;
 }
@@ -95,12 +114,14 @@ SongInfoResult acceptSongInfoPacket(SongInfoAssembly &assembly,
   expected = total;
   for (size_t i = 0; i < payload; ++i) {
     const uint8_t value = bytes[Config::SONG_INFO_HEADER_BYTES + i];
-    target[received + i] = value >= 0x20 && value <= 0x7E && value != '|' ? value : '?';
+    target[received + i] = value >= 0x20 && value != 0x7F && value != '|' ? value : '?';
   }
   received += static_cast<uint8_t>(payload);
   target[received] = '\0';
   done = received == total;
   if (!assembly.titleDone || !assembly.artistDone) return SongInfoResult::Pending;
+  if (!validSongUtf8(assembly.value.title) || !validSongUtf8(assembly.value.artist))
+    return invalid();
   assembly.complete = true;
   completed = assembly.value;
   return SongInfoResult::Complete;

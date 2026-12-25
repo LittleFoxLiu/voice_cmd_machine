@@ -61,6 +61,20 @@ int main() {
   const uint8_t emptyArtist[] = {Config::SONG_INFO_VERSION, Config::SONG_ARTIST_KIND, 9, 0, 0};
   assert(acceptSongInfoPacket(longAssembly, emptyArtist, sizeof(emptyArtist), longSong) == SongInfoResult::Complete);
   assert(std::strlen(longSong.title) == 0xFF);
+  SongInfoAssembly chineseAssembly; SongInfo chineseSong;
+  const uint8_t chineseTitle[] = {Config::SONG_INFO_VERSION, Config::SONG_TITLE_KIND,
+      10, 6, 0, 0xE4, 0xB8, 0xAD, 0xE6, 0x96, 0x87};
+  const uint8_t chineseArtist[] = {Config::SONG_INFO_VERSION, Config::SONG_ARTIST_KIND,
+      10, 3, 0, 0xE5, 0x91, 0xA8};
+  assert(acceptSongInfoPacket(chineseAssembly, chineseTitle, sizeof(chineseTitle), chineseSong) == SongInfoResult::Pending);
+  assert(acceptSongInfoPacket(chineseAssembly, chineseArtist, sizeof(chineseArtist), chineseSong) == SongInfoResult::Complete);
+  assert(std::strcmp(chineseSong.title, u8"中文") == 0 && std::strcmp(chineseSong.artist, u8"周") == 0);
+  SongInfoAssembly invalidAssembly; SongInfo invalidSong;
+  const uint8_t brokenTitle[] = {Config::SONG_INFO_VERSION, Config::SONG_TITLE_KIND,
+      11, 2, 0, 0xE4, 0xB8};
+  assert(acceptSongInfoPacket(invalidAssembly, brokenTitle, sizeof(brokenTitle), invalidSong) == SongInfoResult::Pending);
+  const uint8_t emptyArtist2[] = {Config::SONG_INFO_VERSION, Config::SONG_ARTIST_KIND, 11, 0, 0};
+  assert(acceptSongInfoPacket(invalidAssembly, emptyArtist2, sizeof(emptyArtist2), invalidSong) == SongInfoResult::Invalid);
   assert(parseLightCommand("brightness_medium") == LightCommand::Mid);
   assert(parseLightCommand("unknown") == LightCommand::None);
   assert(parseLightCommand(nullptr) == LightCommand::None);

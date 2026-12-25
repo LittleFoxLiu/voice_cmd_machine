@@ -19,13 +19,26 @@ def encode(mode,level):
         raise ValueError('mode must be 0..5 and level 0..100')
     return bytes((VERSION,mode,level))
 
-def _ascii_field(value,maximum):
-    if not isinstance(value,str):raise ValueError('Song title and artist must be text')
-    text=unicodedata.normalize('NFKD',value).encode('ascii','ignore').decode('ascii')
-    text=' '.join(''.join(c if 32<=ord(c)<=126 and c!='|' else ' ' for c in text).split())
-    if value and not text:text='?'
-    if len(text)>maximum:text=text[:maximum-3]+'...'
-    return text.encode('ascii')
+def _utf8_field(value, maximum):
+    if not isinstance(value, str):
+        raise ValueError('Song title and artist must be text')
+    # Keep Chinese Unicode characters; the OLED font adapter draws UTF-8.
+    clean = unicodedata.normalize('NFKC', value)
+    clean = ' '.join(''.join(c if c.isprintable() and c != '|' and ord(c) <= 0xFFFF
+                             else '?' if ord(c) > 0xFFFF else ' ' for c in clean).split())
+    if value and not clean:
+        clean = '?'
+    data = clean.encode('utf-8')
+    if len(data) <= maximum:
+        return data
+    # Truncate at a Unicode character boundary, reserving the ASCII ellipsis.
+    selected = bytearray()
+    for char in clean:
+        encoded = char.encode('utf-8')
+        if len(selected) + len(encoded) > maximum - 3:
+            break
+        selected.extend(encoded)
+    return bytes(selected) + b'...'
 
 
 def song_frames(title,artist='',sequence=0):
@@ -34,7 +47,7 @@ def song_frames(title,artist='',sequence=0):
     if not isinstance(title,str) or not isinstance(artist,str):raise ValueError('Song title and artist must be text')
     if not title:return [bytes((INFO_VERSION,3,sequence,0,0))]
     frames=[]
-    for field,data in ((1,_ascii_field(title,TITLE_BYTES)),(2,_ascii_field(artist,ARTIST_BYTES))):
+    for field,data in ((1,_utf8_field(title,TITLE_BYTES)),(2,_utf8_field(artist,ARTIST_BYTES))):
         if not data:frames.append(bytes((INFO_VERSION,field,sequence,0,0)))
         for offset in range(0,len(data),INFO_CHUNK_BYTES):
             frames.append(bytes((INFO_VERSION,field,sequence,len(data),offset))+data[offset:offset+INFO_CHUNK_BYTES])

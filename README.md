@@ -96,6 +96,7 @@ check the running model's allocation, feature dimensions and FFT settings.
 | `src/commands/display/display_voice.cpp` | Readable recognized-phrase display, Display target only |
 | `src/commands/display/display_song.cpp` | Starts the song animation and accepts progress commands |
 | `src/animations/song.cpp` | Scaled one-line song/artist marquee and ASCII-style progress bar |
+| `src/output/chinese/chinese_text.cpp` | U8g2 UTF-8 Chinese font adapter for song lines |
 | `src/commands/voice/recognized_voice.cpp` | Routes accepted labels to display and supported light actions |
 | `src/commands/voice/wake_command.cpp` | Shows ready, keeps a two-second wake opportunity, and dispatches confirmed commands |
 | `src/bluetooth/ble_bridge.cpp` | Main-loop command settling and BLE API |

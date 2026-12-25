@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "bluetooth/ble_config.h"
+#include "output/chinese/chinese_text.h"
 #include "output/display_control.h"
 #include "output/monitor.h"
 
@@ -30,6 +31,9 @@ constexpr uint8_t UNKNOWN_PROGRESS = Bluetooth::Config::SONG_PROGRESS_UNKNOWN;
 char title[Bluetooth::Config::SONG_TITLE_BYTES + 1];
 char artist[Bluetooth::Config::SONG_ARTIST_BYTES + 1];
 uint16_t titleOffset = 0, artistOffset = 0;
+uint16_t titleWidth = 0, artistWidth = 0;
+uint8_t titleHeight = TITLE_GLYPH_HEIGHT, artistHeight = ARTIST_GLYPH_HEIGHT;
+bool titleUsesChinese = false, artistUsesChinese = false;
 uint8_t pendingProgress = UNKNOWN_PROGRESS, renderedStyle = UNKNOWN_PROGRESS;
 unsigned long lastMotionAt = 0;
 bool playing = false, progressPending = false;
@@ -56,11 +60,9 @@ class GlyphCanvas : public GFXcanvas1 {
 uint16_t textPixels(const char *text, uint8_t glyphWidth) {
   return static_cast<uint16_t>(strlen(text) * glyphWidth);
 }
-bool moves(const char *text, uint8_t glyphWidth) {
-  return textPixels(text, glyphWidth) > MONITOR_WIDTH;
-}
-uint16_t nextOffset(const char *text, uint8_t glyphWidth, uint16_t offset) {
-  const uint16_t cycle = textPixels(text, glyphWidth) + MARQUEE_GAP;
+bool moves(uint16_t width) { return width > MONITOR_WIDTH; }
+uint16_t nextOffset(uint16_t width, uint16_t offset) {
+  const uint16_t cycle = width + MARQUEE_GAP;
   return static_cast<uint16_t>((offset + MARQUEE_STEP) % cycle);
 }
 void drawTextCopy(Adafruit_GFX *screen, const char *text, int16_t left, uint8_t y,
@@ -82,17 +84,20 @@ void drawTextCopy(Adafruit_GFX *screen, const char *text, int16_t left, uint8_t 
   }
 }
 void drawLine(Adafruit_GFX *screen, const char *text, uint8_t y, uint8_t glyphWidth,
-              uint8_t glyphHeight, uint16_t offset) {
+              uint8_t glyphHeight, uint16_t pixelWidth, bool chinese, uint16_t offset) {
   for (uint8_t row = y; row < y + glyphHeight; ++row)
     screen->drawFastHLine(0, row, MONITOR_WIDTH, 0x00);
-  if (!moves(text, glyphWidth)) {
-    drawTextCopy(screen, text, 0, y, glyphWidth, glyphHeight);
+  if (!moves(pixelWidth)) {
+    if (chinese) ChineseText::draw(text, 0, y);
+    else drawTextCopy(screen, text, 0, y, glyphWidth, glyphHeight);
     return;
   }
-  const int16_t cycle = static_cast<int16_t>(textPixels(text, glyphWidth) + MARQUEE_GAP);
+  const int16_t cycle = static_cast<int16_t>(pixelWidth + MARQUEE_GAP);
   // A second copy follows the first across one line for continuous scrolling.
-  for (int16_t x = -static_cast<int16_t>(offset); x < MONITOR_WIDTH; x += cycle)
-    drawTextCopy(screen, text, x, y, glyphWidth, glyphHeight);
+  for (int16_t x = -static_cast<int16_t>(offset); x < MONITOR_WIDTH; x += cycle) {
+    if (chinese) ChineseText::draw(text, x, y);
+    else drawTextCopy(screen, text, x, y, glyphWidth, glyphHeight);
+  }
 }
 uint8_t progressStyle(uint8_t percent) {
   return percent == UNKNOWN_PROGRESS ? UNKNOWN_PROGRESS :
@@ -145,10 +150,19 @@ bool start(const char *newTitle, const char *newArtist) {
   screen->setTextWrap(false);
   screen->setTextSize(0x01);
   if (playing) {
+    titleUsesChinese = ChineseText::containsNonAscii(title);
+    artistUsesChinese = ChineseText::containsNonAscii(artist);
+    if (titleUsesChinese || artistUsesChinese) ChineseText::attach(*screen);
+    titleHeight = titleUsesChinese ? ChineseText::height() : TITLE_GLYPH_HEIGHT;
+    artistHeight = artistUsesChinese ? ChineseText::height() : ARTIST_GLYPH_HEIGHT;
+    titleWidth = titleUsesChinese ? ChineseText::width(title) : textPixels(title, TITLE_GLYPH_WIDTH);
+    artistWidth = artistUsesChinese ? ChineseText::width(artist) : textPixels(artist, ARTIST_GLYPH_WIDTH);
     screen->setCursor(MONITOR_WIDTH - (sizeof(NOW_PLAYING) - 1) * SOURCE_GLYPH_WIDTH, 0);
     screen->print(NOW_PLAYING);
-    drawLine(screen, title, TITLE_Y, TITLE_GLYPH_WIDTH, TITLE_GLYPH_HEIGHT, titleOffset);
-    drawLine(screen, artist, ARTIST_Y, ARTIST_GLYPH_WIDTH, ARTIST_GLYPH_HEIGHT, artistOffset);
+    drawLine(screen, title, TITLE_Y, TITLE_GLYPH_WIDTH, titleHeight,
+             titleWidth, titleUsesChinese, titleOffset);
+    drawLine(screen, artist, ARTIST_Y, ARTIST_GLYPH_WIDTH, artistHeight,
+             artistWidth, artistUsesChinese, artistOffset);
     drawBar(screen, UNKNOWN_PROGRESS);
   } else {
     screen->setCursor(0, 0x18); screen->print("No song");
@@ -173,19 +187,21 @@ void update() {
     return;
   }
   const unsigned long now = millis();
-  const bool titleMoves = moves(title, TITLE_GLYPH_WIDTH);
-  const bool artistMoves = moves(artist, ARTIST_GLYPH_WIDTH);
+  const bool titleMoves = moves(titleWidth);
+  const bool artistMoves = moves(artistWidth);
   if ((!titleMoves && !artistMoves) || now - lastMotionAt < MARQUEE_INTERVAL_MS) return;
   if (titleMoves) {
-    titleOffset = nextOffset(title, TITLE_GLYPH_WIDTH, titleOffset);
-    drawLine(screen, title, TITLE_Y, TITLE_GLYPH_WIDTH, TITLE_GLYPH_HEIGHT, titleOffset);
+    titleOffset = nextOffset(titleWidth, titleOffset);
+    drawLine(screen, title, TITLE_Y, TITLE_GLYPH_WIDTH, titleHeight,
+             titleWidth, titleUsesChinese, titleOffset);
   }
   if (artistMoves) {
-    artistOffset = nextOffset(artist, ARTIST_GLYPH_WIDTH, artistOffset);
-    drawLine(screen, artist, ARTIST_Y, ARTIST_GLYPH_WIDTH, ARTIST_GLYPH_HEIGHT, artistOffset);
+    artistOffset = nextOffset(artistWidth, artistOffset);
+    drawLine(screen, artist, ARTIST_Y, ARTIST_GLYPH_WIDTH, artistHeight,
+             artistWidth, artistUsesChinese, artistOffset);
   }
   const uint8_t firstY = artistMoves && !titleMoves ? ARTIST_Y : TITLE_Y;
-  const uint8_t lastY = artistMoves ? ARTIST_Y + ARTIST_GLYPH_HEIGHT : TITLE_Y + TITLE_GLYPH_HEIGHT;
+  const uint8_t lastY = artistMoves ? ARTIST_Y + artistHeight : TITLE_Y + titleHeight;
   if (requestRows(screen, firstY, lastY) || requestDisplayFrame()) lastMotionAt = now;
 }
 }  // namespace SongAnimation
