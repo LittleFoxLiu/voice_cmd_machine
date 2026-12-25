@@ -1,0 +1,4 @@
+-r requirements_ble.txt
+winrt-Windows.Media.Control
+SoundCard>=0.4.6,<0.5
+numpy>=1.24

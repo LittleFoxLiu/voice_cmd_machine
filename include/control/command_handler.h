@@ -1,7 +1,7 @@
 #pragma once
 
 // Commands replace only the active command for their own target.
-enum class CommandTarget { LED, Display, Recording, VoiceTest, Log, Bluetooth, RecognizedVoice, Count };
+enum class CommandTarget { LED, Display, Recording, VoiceTest, Log, Bluetooth, RecognizedVoice, DisplayData, Count };
 using CommandCallback = void (*)();
 using CommandArgumentsCallback = void (*)(const char *arguments);
 

@@ -1,6 +1,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include "bluetooth/ble_config.h"
 namespace Bluetooth {
 enum class LightCommand : uint8_t { On, Off, Red, Green, Blue, Evening, Music, High, Low, Mid, White, None = 0xFF };
 enum class LightMode : uint8_t { Color, Motion, Music };
@@ -23,9 +24,23 @@ struct Packet {
 };
 struct Plan { Profile desired; Packet packets[0x06]; uint8_t count = 0; };
 struct MusicSample { uint8_t mode = 0, level = 0; };
+struct SongInfo {
+  char title[Config::SONG_TITLE_BYTES + 1] = {};
+  char artist[Config::SONG_ARTIST_BYTES + 1] = {};
+  uint8_t progressPercent = Config::SONG_PROGRESS_UNKNOWN;
+};
+struct SongInfoAssembly {
+  SongInfo value;
+  uint8_t sequence = 0, titleTotal = 0, artistTotal = 0;
+  uint8_t titleReceived = 0, artistReceived = 0;
+  bool active = false, titleDone = false, artistDone = false, complete = false;
+};
+enum class SongInfoResult : uint8_t { Invalid, Pending, Complete, Progress };
 LightCommand parseLightCommand(const char *label);
 const char *lightCommandName(LightCommand command);
 bool parseMusicSample(const uint8_t *bytes, size_t count, MusicSample &sample);
+SongInfoResult acceptSongInfoPacket(SongInfoAssembly &assembly,
+                                    const uint8_t *bytes, size_t count, SongInfo &completed);
 bool makePlan(LightCommand command, const Profile &before, Plan &plan);
 Packet rhythmPacket(uint8_t mode, uint8_t level);
 Packet versionPacket(bool firmware);

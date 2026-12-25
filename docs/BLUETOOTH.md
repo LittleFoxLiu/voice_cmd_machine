@@ -13,8 +13,10 @@ normal accepted voice -> executeCommand("recognized", label)
      -> executeCommand("ble_light", label) -> commands/bluetooth/ble_light.cpp
         -> bluetooth/ble_bridge -> command_delivery (one latest intent)
 flow_control -> Bluetooth::update -> bounded transport mailbox
-BLE worker -> light_protocol plan -> SDK AES -> light-bar GATT writes
-laptop -> own BLE service -> bounded latest music sample -> BLE worker -> rhythm
+light_bar_link worker -> light_protocol plan -> SDK AES -> light-bar GATT writes
+laptop -> laptop_link service -> ble_transport music snapshot -> light_bar_link worker -> rhythm
+laptop -> laptop_link song v2 -> BLE mailbox -> executeCommand("song") -> OLED
+light_bar_link worker -> ble_transport status packet -> laptop_link notification
 ```
 
 `main.cpp`, capture, frontend, model bytes, thresholds, OLED transfer and LED
@@ -25,8 +27,10 @@ handles radio waits; the existing recognition worker is unchanged. No radio
 operation or callback logs serial text or dispatches application commands.
 
 `ble_config.h` owns UUIDs/address/timings; `light_protocol` owns profile/packet
-encoding; `command_delivery` owns settling/freshness; `ble_transport` owns NimBLE
-and SDK AES; `ble_bridge` exposes the main-loop API. No second audio pipeline,
+encoding; `command_delivery` owns settling/freshness; `ble_transport` owns the
+shared NimBLE lifecycle, command mailbox and status; `laptop_link` owns the music
+service; `light_bar_link` owns scanning, SDK AES and GATT writes; `ble_bridge`
+exposes the main-loop API. No second audio pipeline,
 PCM buffer, display buffer or inference queue was introduced.
 
 ## Delivery policy
@@ -36,7 +40,7 @@ PCM buffer, display buffer or inference queue was introduced.
   different label replaces pending work and restarts the timer; an identical
   pending label refreshes its timestamp without starving delivery.
 - OLED updates immediately. Reject labels never trigger BLE. Raw `test`, `voice`
-  and `hello` do not trigger BLE. Serial light aliases use the same settling path.
+  and `song` do not trigger BLE light actions. Serial light aliases use the same settling path.
 - One pending intent/mailbox, no accumulated command queue. Disconnected fresh
   intent may wait up to 5 s; stale commands are never replayed after reconnect.
 - Recording or manual voice test cancels pending/remaining command work. A newer
@@ -98,12 +102,27 @@ nearby clients can supply music levels. Do not treat it as an authenticated link
 | Music service | 4000 | Advertised |
 | Music input | 4001 | Write / write without response, exactly 3 bytes |
 | Status | 4002 | Read / notify, 8 bytes |
+| Song information v2 | 4003 | Write with response, up to 20 bytes |
 
 Music packet: `[version=1, pattern=0..5, level=0..100]`. Invalid size/version/range
 is rejected and counted. Only the latest input is retained, forwarding at most
 once per 20 ms when intended power is on in music mode. Inputs >500 ms old or a
 laptop disconnect produce one neutral wire level (the light protocol uses 1 for
 zero); no stale backlog or synthetic beat. Gain/EQ must be applied by the sender.
+
+Song v2 packet: `[version=2, field, sequence, total, offset, ASCII bytes]`.
+Field 1 is title (up to 255 bytes), field 2 is artist (up to 255), and field 3
+clears the displayed song. The five-byte header leaves at most 15 text bytes
+per write. Both fields must finish with the same sequence before the main loop
+calls the `song` display command. A track change sends a new sequence. The
+existing three-byte version-1 level characteristic stays compatible.
+Field 4 carries one progress byte, 0..100 percent or FF when the Windows media
+timeline is unavailable. The ESP accepts it only for the completed song with the
+matching sequence. The song animation updates the bottom OLED page without hiding the screen;
+a newer voice or dark command keeps control of the display. The title uses 10x13-pixel cells and the artist uses 7x10-pixel cells. Both stay on one
+line and scroll horizontally when wider than the OLED. `NOW PLAYING` sits at the top right. Progress
+uses a 20-character ASCII-style bar such as `[#########---------]`. The 255-byte
+per-field protocol bound covers unusually long names; longer names end in `...`.
 
 Status bytes: version, flags (initialized=1, light=2, laptop=4, music=8,
 intended-power=16), last error, last music level, last completed label enum
@@ -139,6 +158,44 @@ it skips outdated samples after stalls. Constant-level mode and stdin provide
 transport entry points, not the old app's separator/EQ/live system-audio capture.
 Default WAV gain is 2.5, applied on the laptop only. Senders should update at a
 steady 20 ms cadence. Input end/disconnect sends neutral best-effort.
+
+### Spotify desktop sender (Windows)
+
+```powershell
+python -m pip install -r scripts/requirements_spotify.txt
+python scripts/spotify_music.py
+# If discovery fails, pass the ESP address with --address.
+```
+
+The sender reads the currently playing Spotify session through Windows media
+controls and sends title/artist only when they change. A timeline percentage
+is sent when it changes, normally at most once per second and immediately
+on a track change. It captures the default
+speaker's loopback signal, reduces each 20 ms audio block to an RMS level and
+sends it through the existing version-1 music characteristic. When Spotify
+is paused or absent, the sender sends zero. Other applications on that speaker
+contribute while Spotify is playing; this is not Spotify process isolation
+or the Windows volume-slider setting. `--speaker` selects another output, and
+`--gain` adjusts the level. `music_mode` is still required for the external
+light bar to react. The song title display is independent of light mode.
+
+Use `song Title|Artist` and then `songprogress 50` over serial to test the
+OLED without Spotify. `song` with no argument clears it. The OLED's built-in font is ASCII, so the
+sender transliterates characters when possible and replaces unsupported text
+with `?`. The sender does not include Spotify credentials or use its Web API.
+This sender has not been exercised against a live Windows media session yet.
+
+To start it automatically after signing in to Windows, run:
+
+```powershell
+.\scripts\install_spotify_startup.ps1
+```
+
+The installer creates a dedicated `.venv-spotify` environment and a shortcut in
+your personal Startup folder. The hidden sender retries BLE connections and logs
+to `%LOCALAPPDATA%\VoiceCmdMachine\spotify_music.log`. To disable future
+startup, run `.\scripts\install_spotify_startup.ps1 -Remove`. It starts after
+you sign in, when Windows makes desktop audio and BLE available.
 
 ## Validation and limits
 

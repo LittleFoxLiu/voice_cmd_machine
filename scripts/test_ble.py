@@ -8,7 +8,7 @@ def main():
     call=subprocess.run([args.reader],check=True,capture_output=True,text=True)
     rows=[json.loads(line) for line in call.stdout.splitlines()]
     assert len(rows)==len(gold['cases'])==33
-    text=(root/'src/bluetooth/ble_transport.cpp').read_text()
+    text=(root/'src/bluetooth/light_bar_link.cpp').read_text()
     block=re.search(r'PROTOCOL_KEY\[0x10\]\s*=\s*\{([^}]+)\}',text).group(1)
     key=bytes(int(v,16) for v in re.findall(r'0x([0-9A-Fa-f]{2})',block))
     assert hashlib.sha256(key).hexdigest()==gold['key_sha256']

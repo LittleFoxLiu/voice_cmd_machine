@@ -1,16 +1,56 @@
 """Standalone laptop -> VoiceCmd-ESP32 BLE music levels. Never imports light_control."""
-import argparse,asyncio,json,math,sys,threading,time,wave
+import argparse,asyncio,json,math,sys,threading,time,unicodedata,wave
 from array import array
 SERVICE_UUID='67181a3d-4c0e-4fb0-83c0-2aef1b404000'
 INPUT_UUID='67181a3d-4c0e-4fb0-83c0-2aef1b404001'
 STATUS_UUID='67181a3d-4c0e-4fb0-83c0-2aef1b404002'
+INFO_UUID='67181a3d-4c0e-4fb0-83c0-2aef1b404003'
 VERSION=1
+INFO_VERSION=2
+INFO_CHUNK_BYTES=15
+TITLE_BYTES=255
+ARTIST_BYTES=255
+PROGRESS_KIND=4
+PROGRESS_UNKNOWN=255
 INTERVAL=.02
 
 def encode(mode,level):
     if type(mode) is not int or not 0<=mode<=5 or type(level) is not int or not 0<=level<=100:
         raise ValueError('mode must be 0..5 and level 0..100')
     return bytes((VERSION,mode,level))
+
+def _ascii_field(value,maximum):
+    if not isinstance(value,str):raise ValueError('Song title and artist must be text')
+    text=unicodedata.normalize('NFKD',value).encode('ascii','ignore').decode('ascii')
+    text=' '.join(''.join(c if 32<=ord(c)<=126 and c!='|' else ' ' for c in text).split())
+    if value and not text:text='?'
+    if len(text)>maximum:text=text[:maximum-3]+'...'
+    return text.encode('ascii')
+
+
+def song_frames(title,artist='',sequence=0):
+    """V2: [version,field,sequence,total,offset,payload<=15], title then artist."""
+    if type(sequence) is not int or not 0<=sequence<=255:raise ValueError('sequence must be 0..255')
+    if not isinstance(title,str) or not isinstance(artist,str):raise ValueError('Song title and artist must be text')
+    if not title:return [bytes((INFO_VERSION,3,sequence,0,0))]
+    frames=[]
+    for field,data in ((1,_ascii_field(title,TITLE_BYTES)),(2,_ascii_field(artist,ARTIST_BYTES))):
+        if not data:frames.append(bytes((INFO_VERSION,field,sequence,0,0)))
+        for offset in range(0,len(data),INFO_CHUNK_BYTES):
+            frames.append(bytes((INFO_VERSION,field,sequence,len(data),offset))+data[offset:offset+INFO_CHUNK_BYTES])
+    return frames
+
+
+def progress_frame(percent, sequence):
+    """V2 progress packet; 255 means the media timeline is unavailable."""
+    if type(sequence) is not int or not 0<=sequence<=255:
+        raise ValueError('sequence must be 0..255')
+    if percent is None:
+        percent=PROGRESS_UNKNOWN
+    if type(percent) is not int or (not 0<=percent<=100 and percent!=PROGRESS_UNKNOWN):
+        raise ValueError('progress must be 0..100 or None')
+    return bytes((INFO_VERSION,PROGRESS_KIND,sequence,1,0,percent))
+
 
 def parse_line(line,default_mode=0):
     if len(line)>128:raise ValueError('Input line too long')

@@ -9,5 +9,8 @@ struct TransportStatus {
 bool startTransport();
 void invalidateTransport(uint32_t generation);
 bool publishCommand(const CommandJob &job);
+// Main-loop only: copies the newest completed song update from the laptop link.
+bool takeSongInfo(SongInfo &song);
+bool takeSongProgress(uint8_t &percent);
 TransportStatus transportStatus();
 } // namespace Bluetooth

@@ -11,6 +11,12 @@ enum class DisplayFrame { Still, Animation };
 // True means accepted, not already transmitted. A new request replaces the old
 // one. Draw and request on the main loop, never from the inference worker.
 bool requestDisplayFrame(DisplayFrame kind = DisplayFrame::Still);
+// Refresh consecutive physical eight-pixel pages without hiding an
+// acknowledged still frame. The caller updates the shared graphics buffer first.
+bool requestDisplayPages(size_t firstPage, size_t pageCount);
+bool requestDisplayPageUpdate(size_t page);
+// True while the current transfer deliberately leaves the panel visible.
+bool displayTransferKeepsPanelOn();
 // A still frame, mode request or exhausted retry budget ends the animation.
 bool displayAnimationActive();
 // Copy a short mode command sequence and cancel any unfinished frame. This is

@@ -55,6 +55,56 @@ bool parseMusicSample(const uint8_t *bytes, size_t count, MusicSample &sample) {
   if (!bytes || count != 3 || bytes[0] != Config::MUSIC_VERSION || bytes[1] > 5 || bytes[2] > 0x64) return false;
   sample = {bytes[1], bytes[2]}; return true;
 }
+SongInfoResult acceptSongInfoPacket(SongInfoAssembly &assembly,
+                                    const uint8_t *bytes, size_t count, SongInfo &completed) {
+  auto invalid = [&]() { assembly = {}; return SongInfoResult::Invalid; };
+  if (!bytes || count < Config::SONG_INFO_HEADER_BYTES || count > Config::SONG_INFO_FRAME_BYTES ||
+      bytes[0] != Config::SONG_INFO_VERSION) return invalid();
+  const uint8_t kind = bytes[1], sequence = bytes[2], total = bytes[3], offset = bytes[4];
+  if (kind == Config::SONG_CLEAR_KIND) {
+    if (count != Config::SONG_INFO_HEADER_BYTES || total != 0 || offset != 0) return invalid();
+    assembly = {}; assembly.active = assembly.complete = true; assembly.sequence = sequence;
+    completed = {};
+    return SongInfoResult::Complete;
+  }
+  if (kind == Config::SONG_PROGRESS_KIND) {
+    if (count != Config::SONG_INFO_HEADER_BYTES + 1 || total != 1 || offset != 0 ||
+        (bytes[Config::SONG_INFO_HEADER_BYTES] > 100 &&
+         bytes[Config::SONG_INFO_HEADER_BYTES] != Config::SONG_PROGRESS_UNKNOWN)) return invalid();
+    // Stale progress must not replace an incomplete or newer song.
+    if (!assembly.active || !assembly.complete || assembly.sequence != sequence)
+      return SongInfoResult::Pending;
+    assembly.value.progressPercent = bytes[Config::SONG_INFO_HEADER_BYTES];
+    completed = assembly.value;
+    return SongInfoResult::Progress;
+  }
+  const size_t maximum = kind == Config::SONG_TITLE_KIND ? Config::SONG_TITLE_BYTES :
+                         kind == Config::SONG_ARTIST_KIND ? Config::SONG_ARTIST_BYTES : 0;
+  const size_t payload = count - Config::SONG_INFO_HEADER_BYTES;
+  if (!maximum || total > maximum || offset > total || payload > total - offset ||
+      (payload == 0 && offset != total)) return invalid();
+  if (!assembly.active || assembly.sequence != sequence) {
+    assembly = {}; assembly.active = true; assembly.sequence = sequence;
+  }
+  if (assembly.complete) return SongInfoResult::Pending;
+  char *target = kind == Config::SONG_TITLE_KIND ? assembly.value.title : assembly.value.artist;
+  uint8_t &received = kind == Config::SONG_TITLE_KIND ? assembly.titleReceived : assembly.artistReceived;
+  uint8_t &expected = kind == Config::SONG_TITLE_KIND ? assembly.titleTotal : assembly.artistTotal;
+  bool &done = kind == Config::SONG_TITLE_KIND ? assembly.titleDone : assembly.artistDone;
+  if (done || (received != 0 && total != expected) || offset != received) return invalid();
+  expected = total;
+  for (size_t i = 0; i < payload; ++i) {
+    const uint8_t value = bytes[Config::SONG_INFO_HEADER_BYTES + i];
+    target[received + i] = value >= 0x20 && value <= 0x7E && value != '|' ? value : '?';
+  }
+  received += static_cast<uint8_t>(payload);
+  target[received] = '\0';
+  done = received == total;
+  if (!assembly.titleDone || !assembly.artistDone) return SongInfoResult::Pending;
+  assembly.complete = true;
+  completed = assembly.value;
+  return SongInfoResult::Complete;
+}
 Packet rhythmPacket(uint8_t mode, uint8_t level) {
   Packet p; p.channel = Channel::Rhythm; p.bytes[0] = 2; p.bytes[1] = mode; p.bytes[2] = level ? level : 1; return p;
 }

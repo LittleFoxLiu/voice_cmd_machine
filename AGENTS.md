@@ -91,8 +91,9 @@ in their own classified directories and files.
   command-specific drawing/behavior in `commands/`.
 - `src/voice/` contains recording and recognition processing. Keep `recording.cpp`
   directly here. `voice_features.cpp` implements the model feature contract;
-  `voice_model.cpp` manages TFLite Micro inference and feeds the portable
-  `voice_acceptance.cpp` decision filter before dispatch.
+  `voice_model.cpp` manages TFLite Micro inference and result logging.
+  `src/commands/voice/wake_command.cpp` owns the timed wake opportunity,
+  portable `voice_acceptance.cpp` decision state, and accepted-command dispatch.
 - `src/voice/generated/` contains exported model data and metadata. Use the model
   export/install workflow instead of hand-editing byte arrays or generated labels.
 - `include/` mirrors these responsibilities: `control/`, `input/`, `output/`,
@@ -147,6 +148,19 @@ or add a generic input manager that merges independent adapters.
 - This policy does not authorize automatic compilation, model installation,
   retraining or firmware upload. Follow the user's validation instructions and
   report exactly which checks were actually performed.
+
+## Keep past models out of Git pushes
+
+- Treat `past_models/` as local-only on every existing branch and every new branch.
+  Do not stage, commit, force-add, merge, cherry-pick, or push changes under that
+  directory. Avoid broad staging commands such as `git add -A` when it is present.
+- Before creating a branch or pushing one, inspect its base and all commits that
+  would be sent to the remote for `past_models/` paths. If any outgoing commit
+  contains those paths, stop the push and resolve it without deleting the local
+  archives or rewriting shared history without explicit authorization.
+- `AGENTS.md` and `.gitignore` cannot remove archives already tracked in Git or
+  already present in branch history. Do not claim a branch is safe to push based
+  only on an ignore rule; verify the outgoing commit history.
 
 ## Call flow and scheduling contracts
 
@@ -299,7 +313,7 @@ quiet timeout -> executeCommand("foxz") -> FOXZ animation -> queued display fram
    preference by automatically compiling host tests instead.
 4. Update meaningful regression sources for behavioral changes. When validation
    is requested, `scripts/test_recording.ps1 -Compiler <path-to-g++>` compiles and
-   runs ten native groups, including display transport/regions, flow scheduling,
+   runs native groups, including display transport/regions, flow scheduling,
    the voice test command, acceptance/blocking boundaries, and the voice logger.
 5. For model/features or protocol changes, keep the sibling `voice_recog` project
    synchronized and use the relevant tests there when validation is requested.
@@ -377,13 +391,18 @@ quiet timeout -> executeCommand("foxz") -> FOXZ animation -> queued display fram
   packet format, commands, validation and limitations. Reference light_control
   is read-only historical protocol/preset input, never a runtime dependency.
   Do not copy its website, voice engine, audio separator, or controller into ESP.
-- `src/bluetooth/` owns the bounded command-delivery state, portable light wire
-  codec/profile snapshot, and NimBLE transport. Matching headers live in
-  `include/bluetooth/`. Whole-program initialization and polling stay in flow_control.
+- `src/bluetooth/ble_transport.cpp` owns one NimBLE startup, shared command
+  mailbox, status counters and the status packet. `laptop_link.cpp` owns the
+  advertising server, music input and status characteristic. `light_bar_link.cpp`
+  owns scanning, the light-bar client, SDK AES, GATT writes and the single radio
+  worker. Keep cross-link music/status exchange through the transport. Song metadata
+  uses v2 bounded chunks on its own characteristic; callbacks never draw on OLED. The
+  portable `command_delivery.cpp` and `light_protocol.cpp` remain independent.
+  Whole-program initialization and polling stay in flow_control.
 - `commands/voice/recognized_voice.cpp` fans confirmed labels through the existing
   dispatcher to `voice` (immediate OLED) and `ble_light` (deferred external light).
   `commands/bluetooth/ble_light.cpp` contains thin command adapters, not radio operations.
-  Keep raw `test`, `hello`, `voice` and reject-label display paths free of BLE actions.
+  Keep raw `test`, `song`, `voice` and reject-label display paths free of BLE light actions.
 - Keep recognition's 500 ms block separate from BLE's 650 ms settling timer.
   Latest different confirmed label replaces the pending intent and restarts its
   timer. Same pending label refreshes freshness without postponing delivery.
@@ -401,6 +420,15 @@ quiet timeout -> executeCommand("foxz") -> FOXZ animation -> queued display fram
   Use one latest sample, a 20 ms transmission limit and a 500 ms freshness limit;
   stale/disconnected input sends a neutral level once, never a fake beat or backlog.
   Laptop gain/EQ/separation belongs on the laptop, outside this firmware.
+- Song metadata uses version-2 bounded title/artist packets plus matching-sequence
+  one-byte progress packets (0..100, FF unknown). The laptop samples Windows media
+  timeline at no more than one progress write per second. The song Display command
+  owns the bar and updates only its physical OLED page while active; progress
+  commands use a separate DisplayData target so voice/dark can replace the song.
+  Song layout, scaled one-line marquee motion and ASCII-style bar belong in
+  `animations/song.cpp`; the registered command remains a thin adapter. Names
+  are bounded to 255 bytes per field by the version-2 packet format. Transfer
+  only affected OLED pages and keep the original single framebuffer.
 - Retain pinned NimBLE and SDK AES. Do not change the established wire format,
   gradient MULT acknowledgements or saved-profile power semantics casually.
   A successful GATT write is not optical readback. BLE allocation/init failure

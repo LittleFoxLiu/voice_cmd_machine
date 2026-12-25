@@ -1,6 +1,8 @@
 #include "bluetooth/ble_bridge.h"
 #include "bluetooth/ble_transport.h"
 #include "bluetooth/ble_config.h"
+#include "control/commands.h"
+#include <stdio.h>
 #include <Arduino.h>
 #include "output/log.h"
 namespace Bluetooth {
@@ -20,6 +22,21 @@ void update(bool allowVoiceDelivery) {
   paused = false;
   if (delivery.expired(millis())) { delivery.cancel(); invalidateTransport(delivery.generation()); }
   if (delivery.ready(millis()) && publishCommand(delivery.job())) delivery.consumed();
+  SongInfo song;
+  if (takeSongInfo(song)) {
+    if (song.title[0] == '\0') executeCommand("song");
+    else {
+      char information[Config::SONG_TITLE_BYTES + Config::SONG_ARTIST_BYTES + 2];
+      snprintf(information, sizeof(information), "%s|%s", song.title, song.artist);
+      executeCommand("song", information);
+    }
+  }
+  uint8_t progress;
+  if (takeSongProgress(progress)) {
+    char value[4];
+    snprintf(value, sizeof(value), "%u", static_cast<unsigned>(progress));
+    executeCommand("songprogress", value);
+  }
 }
 void reportStatus() {
   const auto s = transportStatus();

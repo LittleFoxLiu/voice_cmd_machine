@@ -35,6 +35,32 @@ int main() {
   assert(!parseMusicSample(badVersion, 3, sample));
   assert(!parseMusicSample(badMode, 3, sample));
   assert(!parseMusicSample(badLevel, 3, sample));
+  SongInfoAssembly songAssembly; SongInfo song;
+  const uint8_t title[] = {Config::SONG_INFO_VERSION, Config::SONG_TITLE_KIND, 7, 5, 0, 'H', 'e', 'l', 'l', 'o'};
+  const uint8_t artist[] = {Config::SONG_INFO_VERSION, Config::SONG_ARTIST_KIND, 7, 2, 0, 'D', 'J'};
+  assert(acceptSongInfoPacket(songAssembly, title, sizeof(title), song) == SongInfoResult::Pending);
+  assert(acceptSongInfoPacket(songAssembly, artist, sizeof(artist), song) == SongInfoResult::Complete);
+  assert(std::strcmp(song.title, "Hello") == 0 && std::strcmp(song.artist, "DJ") == 0);
+  const uint8_t progress[] = {Config::SONG_INFO_VERSION, Config::SONG_PROGRESS_KIND, 7, 1, 0, 50};
+  assert(acceptSongInfoPacket(songAssembly, progress, sizeof(progress), song) == SongInfoResult::Progress);
+  assert(song.progressPercent == 50 && std::strcmp(song.title, "Hello") == 0);
+  const uint8_t staleProgress[] = {Config::SONG_INFO_VERSION, Config::SONG_PROGRESS_KIND, 6, 1, 0, 70};
+  assert(acceptSongInfoPacket(songAssembly, staleProgress, sizeof(staleProgress), song) == SongInfoResult::Pending);
+  assert(acceptSongInfoPacket(songAssembly, title, sizeof(title), song) == SongInfoResult::Pending);
+  const uint8_t clear[] = {Config::SONG_INFO_VERSION, Config::SONG_CLEAR_KIND, 8, 0, 0};
+  assert(acceptSongInfoPacket(songAssembly, clear, sizeof(clear), song) == SongInfoResult::Complete);
+  assert(song.title[0] == '\0' && song.artist[0] == '\0');
+  assert(acceptSongInfoPacket(songAssembly, title, sizeof(title) - 1, song) == SongInfoResult::Pending);
+  assert(acceptSongInfoPacket(songAssembly, title, sizeof(title), song) == SongInfoResult::Invalid);
+  SongInfoAssembly longAssembly; SongInfo longSong;
+  for (uint8_t offset = 0; offset < 0xFF; offset += 0x0F) {
+    uint8_t packet[0x14] = {Config::SONG_INFO_VERSION, Config::SONG_TITLE_KIND, 9, 0xFF, offset};
+    for (size_t i = 0; i < 0x0F; ++i) packet[0x05 + i] = 'X';
+    assert(acceptSongInfoPacket(longAssembly, packet, sizeof(packet), longSong) == SongInfoResult::Pending);
+  }
+  const uint8_t emptyArtist[] = {Config::SONG_INFO_VERSION, Config::SONG_ARTIST_KIND, 9, 0, 0};
+  assert(acceptSongInfoPacket(longAssembly, emptyArtist, sizeof(emptyArtist), longSong) == SongInfoResult::Complete);
+  assert(std::strlen(longSong.title) == 0xFF);
   assert(parseLightCommand("brightness_medium") == LightCommand::Mid);
   assert(parseLightCommand("unknown") == LightCommand::None);
   assert(parseLightCommand(nullptr) == LightCommand::None);

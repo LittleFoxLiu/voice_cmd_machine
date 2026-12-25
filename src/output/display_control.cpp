@@ -34,6 +34,7 @@ unsigned long lastFailureAt = 0;
 bool retryPending = false;
 bool animationActive = false;
 bool keepVisible = false;
+bool frameVisible = false;
 
 Region combine(Region a, Region b) {
   if (a.empty()) return b;
@@ -67,7 +68,7 @@ void finishUpdate() {
 
 void initializeDisplayControl() {
   finishUpdate();
-  animationActive = keepVisible = false;
+  animationActive = keepVisible = frameVisible = false;
   possibleContent = targetContent = transferRegion = FULL_REGION;
 }
 
@@ -76,6 +77,7 @@ bool requestDisplayFrame(DisplayFrame kind) {
   const bool animate = kind == DisplayFrame::Animation;
   keepVisible = animate && animationActive && phase == UpdatePhase::Idle;
   animationActive = animate;
+  if (!keepVisible) frameVisible = false;
   // Commands only queue work. Scan the latest framebuffer on the scheduled
   // display pass, after microphone service; replaced requests need no scan.
   finishUpdate();
@@ -83,11 +85,27 @@ bool requestDisplayFrame(DisplayFrame kind) {
   return true;
 }
 
+bool requestDisplayPages(size_t firstPage, size_t pageCount) {
+  if (getDisplayGraphics() == nullptr || firstPage >= PAGE_COUNT || pageCount == 0 ||
+      pageCount > PAGE_COUNT - firstPage || phase != UpdatePhase::Idle ||
+      !frameVisible || animationActive) return false;
+  // Only the changed pages are sent; future full frames still clear them.
+  transferRegion = {0, MONITOR_WIDTH, firstPage, firstPage + pageCount};
+  targetContent = combine(targetContent, transferRegion);
+  possibleContent = combine(possibleContent, transferRegion);
+  frameOffset = firstPage * MONITOR_WIDTH;
+  keepVisible = true;
+  phase = UpdatePhase::Pixels;
+  return true;
+}
+bool requestDisplayPageUpdate(size_t page) { return requestDisplayPages(page, 1); }
+
 bool requestDisplayMode(const uint8_t *commands, size_t count) {
   if (getDisplayGraphics() == nullptr || commands == nullptr || count == 0 ||
       count > sizeof(modeCommands)) return false;
   finishUpdate();
   animationActive = false;
+  frameVisible = false;
   // Mode changes/cancellation can leave RAM unrelated to the drawn framebuffer.
   possibleContent = FULL_REGION;
   memcpy(modeCommands, commands, count);
@@ -130,6 +148,7 @@ void updateDisplayControl() {
       succeeded = keepVisible || sendDisplayCommands(SHOW_FRAME, sizeof(SHOW_FRAME));
       if (succeeded) {
         possibleContent = targetContent;
+        frameVisible = true;
         finishUpdate();
         if (!keepVisible) queueSerialText("Display: frame acknowledged.\r\n");
       }
@@ -153,4 +172,5 @@ void updateDisplayControl() {
 }
 
 bool displayAnimationActive() { return animationActive; }
+bool displayTransferKeepsPanelOn() { return keepVisible && phase != UpdatePhase::Idle; }
 bool displayUpdatePending() { return phase != UpdatePhase::Idle; }

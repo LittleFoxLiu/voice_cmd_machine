@@ -94,11 +94,18 @@ check the running model's allocation, feature dimensions and FFT settings.
 | `src/commands/display/display_foxz.cpp` | Registers the `foxz` start and update callbacks |
 | `src/animations/foxz.cpp` | Draws the pixel logo and manages its movement |
 | `src/commands/display/display_voice.cpp` | Readable recognized-phrase display, Display target only |
+| `src/commands/display/display_song.cpp` | Starts the song animation and accepts progress commands |
+| `src/animations/song.cpp` | Scaled one-line song/artist marquee and ASCII-style progress bar |
 | `src/commands/voice/recognized_voice.cpp` | Routes accepted labels to display and supported light actions |
-| `src/bluetooth/` | Owns delayed delivery, the light-bar protocol and the BLE worker |
+| `src/commands/voice/wake_command.cpp` | Shows ready, keeps a two-second wake opportunity, and dispatches confirmed commands |
+| `src/bluetooth/ble_bridge.cpp` | Main-loop command settling and BLE API |
+| `src/bluetooth/ble_transport.cpp` | Shared BLE startup, command mailbox and status exchange |
+| `src/bluetooth/laptop_link.cpp` | Laptop music and v2 song-info service, connection and notifications |
+| `src/bluetooth/light_bar_link.cpp` | Light-bar discovery, GATT writes and radio worker |
+| `src/bluetooth/light_protocol.cpp` | Light-bar packets and version-2 song metadata decoding |
 | `src/commands/voice/voice_log.cpp` | Controls detailed voice traces |
 | `src/output/log.cpp` | Queues serial text and retries partial writes |
-| `scripts/test_recording.ps1` | Ten native regression groups, compiled only on request |
+| `scripts/test_recording.ps1` | Native regression groups, compiled only on request |
 
 ## Wiring
 
@@ -139,12 +146,24 @@ A replacement frame includes areas touched by interrupted transfers. `dark`
 and `full` cancel unfinished frames. The next drawn frame after either mode
 refreshes the entire display because the previous RAM contents are uncertain.
 The panel hides during still transfers and the first animation frame.
-Text, images, grids, and recognized phrases all
+Text, images, song details, and recognized phrases all
 use the native orientation set globally in `initializeDisplay()` (`DISPLAY_ROTATION = 0x00`).
 
 The display controller owns progress/retries, the output driver owns I2C details,
 and the flow controller owns when each module runs. Future features should follow
 these boundaries; see [AGENTS.md](AGENTS.md).
+
+## Spotify song display
+
+The optional Windows sender is `scripts/spotify_music.py`. It reads the playing
+Spotify title/artist and playback progress from Windows media controls, plus
+the default speaker level from loopback audio. Install `scripts/requirements_spotify.txt` and run
+`python scripts/spotify_music.py` after uploading firmware with the version-2
+BLE song characteristic. The music level still uses protocol version 1.
+See [docs/BLUETOOTH.md](docs/BLUETOOTH.md) for packet details and limitations.
+For a local display check, enter `song Title|Artist`, then `songprogress 50`
+on serial. The title uses 10x13 cells and the artist uses 7x10 cells; both scroll on one line when too wide. `NOW PLAYING` sits at the top right; progress uses
+`[#########---------]` style text. Changed rows are transferred in bounded steps.
 
 ## FOXZ idle animation
 

@@ -10,3 +10,7 @@ __pycache__/
 
 # PlatformIO serial monitor captures.
 /logs/
+
+past_models/
+# Local Python environment for the Windows Spotify sender.
+.venv-spotify/

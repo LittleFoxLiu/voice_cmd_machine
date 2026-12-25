@@ -22,7 +22,7 @@ try {
     & $taskMicrophoneExe
     if ($LASTEXITCODE -ne 0) { throw "Microphone native tests failed." }
     $taskVoiceDisplayExe = Join-Path $taskOut "voice_display_test.exe"
-    & $Compiler @taskFlags test/native_recording/voice_display_test.cpp src/control/commands.cpp src/output/display_control.cpp src/commands/display/display_voice.cpp src/commands/display/display_hello.cpp src/commands/display/display_grid.cpp src/commands/display/display_image.cpp src/commands/display/display_foxz.cpp src/animations/foxz.cpp src/commands/display/display_off.cpp src/commands/display/display_full.cpp src/commands/led/led.cpp src/input/serial_input.cpp src/commands/recording/record_start.cpp src/commands/recording/record_stop.cpp src/commands/recording/record_status.cpp test/native_recording/serial_text_stub.cpp -o $taskVoiceDisplayExe
+    & $Compiler @taskFlags test/native_recording/voice_display_test.cpp src/control/commands.cpp src/output/display_control.cpp src/commands/display/display_voice.cpp src/commands/display/display_song.cpp src/animations/song.cpp src/commands/display/display_image.cpp src/commands/display/display_foxz.cpp src/animations/foxz.cpp src/commands/display/display_off.cpp src/commands/display/display_full.cpp src/commands/led/led.cpp src/input/serial_input.cpp src/commands/recording/record_start.cpp src/commands/recording/record_stop.cpp src/commands/recording/record_status.cpp test/native_recording/serial_text_stub.cpp -o $taskVoiceDisplayExe
     if ($LASTEXITCODE -ne 0) { throw "Voice display native compilation failed." }
     & $taskVoiceDisplayExe
     if ($LASTEXITCODE -ne 0) { throw "Voice display native tests failed." }
@@ -51,6 +51,16 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Voice acceptance native compilation failed." }
     & $taskAcceptanceExe
     if ($LASTEXITCODE -ne 0) { throw "Voice acceptance native tests failed." }
+    $taskWakeGateExe = Join-Path $taskOut "wake_gate_test.exe"
+    & $Compiler @taskFlags test/native_recording/wake_gate_test.cpp src/voice/wake_gate.cpp -o $taskWakeGateExe
+    if ($LASTEXITCODE -ne 0) { throw "Wake gate native compilation failed." }
+    & $taskWakeGateExe
+    if ($LASTEXITCODE -ne 0) { throw "Wake gate native tests failed." }
+    $taskWakeCommandExe = Join-Path $taskOut "wake_command_test.exe"
+    & $Compiler @taskFlags test/native_recording/wake_command_test.cpp src/commands/voice/wake_command.cpp src/voice/wake_gate.cpp src/voice/voice_acceptance.cpp -o $taskWakeCommandExe
+    if ($LASTEXITCODE -ne 0) { throw "Wake command native compilation failed." }
+    & $taskWakeCommandExe
+    if ($LASTEXITCODE -ne 0) { throw "Wake command native tests failed." }
     $taskRegionsExe = Join-Path $taskOut "display_regions_test.exe"
     & $Compiler @taskFlags test/native_recording/display_regions_test.cpp src/output/display_control.cpp test/native_recording/serial_text_stub.cpp -o $taskRegionsExe
     if ($LASTEXITCODE -ne 0) { throw "Display region native compilation failed." }

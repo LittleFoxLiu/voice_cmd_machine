@@ -102,5 +102,15 @@ int main() {
     paint((i * 7) % 50, 64 + i % 50, 1 + i % 2, 5 + i % 3, 0xA5);
     complete();
   }
-  std::cout << "PASS: production partial/hidden updates, exact virtual RAM, old-text erasure, bounds, replacement, dark cancellation and deferred error recovery.\n";
+  // Playback progress changes one page while the acknowledged frame stays lit.
+  before = sentBytes;
+  for (size_t column = 0; column < MONITOR_WIDTH; ++column)
+    frame[7 * MONITOR_WIDTH + column] = 0xA5;
+  assert(requestDisplayPageUpdate(7));
+  while (displayUpdatePending()) { step(); assert(displayOn); }
+  assert(frame == ram && sentBytes - before == MONITOR_WIDTH);
+  const uint8_t dark[] = {0xAE};
+  assert(requestDisplayMode(dark, sizeof(dark))); finish();
+  assert(!displayOn && !requestDisplayPageUpdate(7));
+  std::cout << "PASS: production partial/hidden updates, one-page visible updates, exact virtual RAM, old-text erasure, bounds, replacement, dark cancellation and deferred error recovery.\n";
 }

@@ -1,5 +1,4 @@
-#include "voice/wake_gate.h"
-#include "voice/wake_config.h"
+#include "commands/wake_command.h"
 #include "voice/voice_model.h"
 
 #include <Arduino.h>
@@ -23,7 +22,6 @@
 #include "voice/voice_feature_cache.h"
 #include "voice/voice_window.h"
 #include "voice/voice_model_config.h"
-#include "voice/voice_acceptance.h"
 #include "voice/voice_model_validation.h"
 
 namespace {
@@ -67,8 +65,6 @@ uint32_t audioSamples = 0, jobSamples = 0, resultSamples = 0, resultComputedFram
 VoicePrediction result = {};
 Features::AlignedPcmWindow audioWindow;
 uint64_t scheduledEnd = 0, jobWindowStart = 0;
-VoiceRecognition::AcceptanceFilter acceptance;
-VoiceRecognition::WakeGate wakeGate;
 unsigned long lastLogAt = 0;
 
 bool matchesFeatureContract() {
@@ -101,8 +97,7 @@ bool failInitialization(const char *message) {
 void resetCapture() {
   audioWindow.reset(ring);
   scheduledEnd = 0;
-  acceptance.reset();
-  wakeGate.reset();
+  WakeCommand::reset();
   portENTER_CRITICAL(&resultLock);
   ++captureEpoch;
   resultReady = false;
@@ -329,7 +324,7 @@ void voice_model_poll() {
   const unsigned long now = millis();
   if (!ready || epoch != captureEpoch) return;
   if (Config::RESULT_MAX_AGE_MS > 0 && now - at > Config::RESULT_MAX_AGE_MS) {
-    acceptance.reset();
+    WakeCommand::resetAcceptance();
     if (now - lastLogAt >= Config::LOG_INTERVAL_MS) {
       queueSerialFormat(SerialTextKind::Diagnostic,
                         "Voice: discarded stale inference (%lu ms since the audio window).\n", now - at);
@@ -338,7 +333,7 @@ void voice_model_poll() {
     return;
   }
   if (!ok) {
-    acceptance.clearConfirmation();
+    WakeCommand::clearConfirmation();
     if (now - lastLogAt >= Config::LOG_INTERVAL_MS) {
       Serial.println("Voice: feature extraction or TFLM inference failed."); lastLogAt = now;
     }
@@ -347,26 +342,11 @@ void voice_model_poll() {
   int index = -1;
   for (size_t i = 0; i < Data::label_count; ++i)
     if (prediction.label == Data::labels[i]) { index = static_cast<int>(i); break; }
-  // The wake word arms one command opportunity. It never dispatches a command.
-  if (strcmp(prediction.label, WakeConfig::LABEL) == 0) {
-    if (wakeGate.observeWake(prediction.confidence, prediction.margin, static_cast<uint32_t>(now))) {
-      acceptance.reset();
-      queueSerialText("Voice: wake word accepted; listening for one command.\n");
-    }
-    return;
-  }
-  if (!wakeGate.listening(static_cast<uint32_t>(now))) {
-    acceptance.clearConfirmation();
-    return;
-  }
-  const bool hasCommand = prediction.command != nullptr && prediction.command[0] != '\0';
-  const VoiceRecognition::Decision decision = acceptance.process(
-      index, prediction.confidence, prediction.margin, hasCommand, Data::is_production,
-      static_cast<uint32_t>(now));
-  if (decision.accepted) {
-    wakeGate.consume();
-    executeCommand("recognized", prediction.label);
-  }
+  const WakeCommand::Result routed = WakeCommand::process(
+      prediction, index, Data::is_production, static_cast<uint32_t>(now));
+  if (!routed.logDecision) return;
+  const VoiceRecognition::Decision &decision = routed.decision;
+  const bool hasCommand = routed.hasCommand;
 
   // Avoid formatting trace rows and looking up the log handler in normal operation.
   if (serialTraceFocused()) {

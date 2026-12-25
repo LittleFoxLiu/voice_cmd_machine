@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "model_sha256": "dcc3233c13a9aa4891a0693f942e9b183cc9547be83cdb58a579021e76e651aa",
-  "model_bytes": 125720,
+  "model_sha256": "05c56b8cae193f94a0239690eaec35de9c16d23168fb81e4368cf4141760af28",
+  "model_bytes": 125784,
   "feature_sha256": "fafd531da6ec8a85001c4b50c5dfc7576e1a16d160a4cd38b233e33d79c61d66",
   "feature": {
     "sample_rate": 16000,
@@ -15,6 +15,7 @@
     "log_floor": 1e-06
   },
   "labels": [
+    "command",
     "light_on",
     "light_off",
     "red_light",
@@ -31,6 +32,7 @@
     "noise"
   ],
   "commands": {
+    "command": null,
     "light_on": "voice",
     "light_off": "voice",
     "red_light": "voice",
@@ -44,6 +46,7 @@
     "white_light": "voice"
   },
   "spoken_phrases": {
+    "command": "command",
     "light_on": "light on",
     "light_off": "light off",
     "red_light": "red light",
@@ -64,10 +67,10 @@
   "is_production": true,
   "provenance": {
     "synthetic": false,
-    "manifest": "C:\\Users\\Gary Liu\\Desktop\\voice_recog\\artifacts\\training_runs\\20261223_150742_00f466\\dataset_manifest.json",
+    "manifest": "C:\\Users\\Gary Liu\\Desktop\\voice_recog\\artifacts\\training_runs\\20261225_162337_c77b21\\dataset_manifest.json",
     "training_recipe": "detail64",
-    "best_epoch": 49,
-    "epochs_run": 94,
+    "best_epoch": 82,
+    "epochs_run": 127,
     "warning": "Trained from dataset; validate held-out speakers and real hardware before enabling actions"
   },
   "confidence_threshold": 0.8,
@@ -101,7 +104,7 @@
   "output": {
     "shape": [
       1,
-      14
+      15
     ],
     "dtype": "int8",
     "scale": 0.00390625,

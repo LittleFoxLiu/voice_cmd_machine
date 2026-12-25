@@ -45,7 +45,7 @@ bool sendDisplayCommands(const uint8_t *data, size_t count) {
 }
 bool writeDisplayBufferChunk(size_t offset, size_t count) {
   ++hardwareCalls;
-  assert((!displayOn || displayAnimationActive()) && count > 0 && count <= MONITOR_TRANSFER_BYTES);
+  assert((!displayOn || displayTransferKeepsPanelOn()) && count > 0 && count <= MONITOR_TRANSFER_BYTES);
   assert(offset + count <= MONITOR_FRAME_BYTES);
   chunks.push_back({offset, count, screen.text});
   if (failedChunksRemaining > 0) { --failedChunksRemaining; return false; }
@@ -70,6 +70,19 @@ void stepDisplay() {
 void finishDisplay() {
   unsigned limit = 0;
   while (displayUpdatePending()) { stepDisplay(); assert(++limit < 512); }
+}
+std::string titlePixels() {
+  std::string result;
+  for (int y = 8; y < 24; ++y)
+    for (int x = 0; x < MONITOR_WIDTH; ++x)
+      result.push_back(screen.pixels[y][x] ? '1' : '0');
+  return result;
+}
+bool litInRows(int first, int last) {
+  for (int y = first; y < last; ++y)
+    for (int x = 0; x < MONITOR_WIDTH; ++x)
+      if (screen.pixels[y][x]) return true;
+  return false;
 }
 
 int main() {
@@ -105,8 +118,37 @@ int main() {
   input("recordstatus\n"); now += 256; updateCommands();
   assert(ledOn && pinWrites == beforeLED);  // Other command targets preserve the steady LED.
   input("off\n"); assert(!ledOn && pinWrites == beforeLED + 1);
-  input("hello\n"); assert(screen.text == "Hello World" && displayUpdatePending()); finishDisplay();
-  input("grid\n"); assert(displayUpdatePending() && screen.pixels[0][0]); finishDisplay();
+  input("song Demo|Artist\n"); assert(screen.text == "[..................]" && displayUpdatePending()); finishDisplay();
+  assert(screen.prints.size() == 2 && screen.prints[0].value == "NOW PLAYING");
+  assert(screen.prints[0].x == MONITOR_WIDTH - 11 * 6 && screen.prints[0].y == 0);
+  assert(!litInRows(8, 11) && litInRows(11, 24) && !litInRows(24, 32));  // Song title moved down 3 px.
+  assert(!litInRows(32, 35) && litInRows(35, 45) && !litInRows(45, 56)); // Artist moved down 3 px.
+  assert(screen.prints[1].value == "[..................]" && screen.prints[1].y == 56);
+  input("song Demo|Artist\n"); assert(displayUpdatePending() && screen.text == "[..................]"); finishDisplay();
+  const size_t beforeProgress = chunks.size();
+  input("songprogress 50\n"); updateCommands();
+  assert(displayUpdatePending() && displayTransferKeepsPanelOn());
+  assert(screen.text == "[#########---------]");
+  finishDisplay();
+  assert(displayOn && chunks.size() == beforeProgress + MONITOR_WIDTH / MONITOR_TRANSFER_BYTES);
+  for (size_t i = beforeProgress; i < chunks.size(); ++i)
+    assert(chunks[i].offset >= 7 * MONITOR_WIDTH && chunks[i].offset < MONITOR_FRAME_BYTES);
+  input("song This title is long|Artist\n"); finishDisplay();
+  const size_t beforeMarquee = chunks.size();
+  const std::string beforeTitleMotion = titlePixels();
+  now += 0x0190; updateCommands();
+  assert(displayUpdatePending() && displayTransferKeepsPanelOn());
+  assert(titlePixels() != beforeTitleMotion);
+  finishDisplay();
+  assert(displayOn && chunks.size() == beforeMarquee + 2 * MONITOR_WIDTH / MONITOR_TRANSFER_BYTES);
+  input("song Demo|Artist name that runs long\n"); finishDisplay();
+  const size_t beforeArtistMarquee = chunks.size();
+  now += 0x0190; updateCommands();
+  assert(displayUpdatePending() && displayTransferKeepsPanelOn());
+  finishDisplay();
+  assert(chunks.size() == beforeArtistMarquee + 2 * MONITOR_WIDTH / MONITOR_TRANSFER_BYTES);
+  for (size_t i = beforeArtistMarquee; i < chunks.size(); ++i)
+    assert(chunks[i].offset >= 4 * MONITOR_WIDTH && chunks[i].offset < 6 * MONITOR_WIDTH);
   input("image\n"); assert(displayUpdatePending() && screen.bitmap.size() == 32); finishDisplay();
 
   // Cancel exactly before the old frame would turn the screen back on.
@@ -118,15 +160,17 @@ int main() {
   assert(!displayUpdatePending() && !displayOn && completedFrames == beforeCancel);
   for (unsigned i = 0; i < 100; ++i) stepDisplay();
   assert(!displayOn && completedFrames == beforeCancel);
+  input("songprogress 80\n"); updateCommands();
+  assert(!displayUpdatePending() && !displayOn);  // Progress cannot undo dark.
 
   // Full brightness also supersedes a partial frame without sending its tail.
-  input("hello\n"); stepDisplay(); stepDisplay();
+  input("song Demo|Artist\n"); stepDisplay(); stepDisplay();
   const size_t beforeFull = chunks.size();
   input("full\n"); finishDisplay();
   assert(displayOn && chunks.size() == beforeFull && completedFrames == beforeCancel);
 
   // Replacing content restarts at offset zero rather than mixing frame tails.
-  input("hello\n"); stepDisplay(); stepDisplay();
+  input("song Demo|Artist\n"); stepDisplay(); stepDisplay();
   const size_t replacement = chunks.size();
   executeCommand("voice", "green_light"); finishDisplay();
   assert(chunks[replacement].offset == 0 && chunks[replacement].text == "green light");
@@ -137,7 +181,7 @@ int main() {
   finishDisplay(); assert(!displayOn);
 
   // A failed chunk retries its exact offset only after a later scheduling pass.
-  input("hello\n"); stepDisplay(); failedChunksRemaining = 1;
+  input("song Demo|Artist\n"); stepDisplay(); failedChunksRemaining = 1;
   stepDisplay(); const size_t afterFailure = chunks.size();
   stepDisplay(); assert(chunks.size() == afterFailure);
   stepDisplay(); assert(chunks.size() == afterFailure + 1);
@@ -147,13 +191,13 @@ int main() {
   // Persistent failures terminate the job, leave the incomplete frame hidden,
   // and permit a future explicit command to recover.
   const unsigned beforeError = completedFrames;
-  input("hello\n"); stepDisplay(); failedChunksRemaining = 3; finishDisplay();
+  input("song Demo|Artist\n"); stepDisplay(); failedChunksRemaining = 3; finishDisplay();
   assert(!displayOn && completedFrames == beforeError && failedChunksRemaining == 0);
   assert(Serial.logs.back().find("update failed") != std::string::npos);
-  input("hello\n"); finishDisplay(); assert(displayOn && completedFrames == beforeError + 1);
+  input("song Demo|Artist\n"); finishDisplay(); assert(displayOn && completedFrames == beforeError + 1);
 
   // Failed final power-on commands also use deferred, bounded retries.
-  input("hello\n"); stepDisplay();
+  input("song Demo|Artist\n"); stepDisplay();
   for (size_t i = 0; i < MONITOR_FRAME_BYTES / MONITOR_TRANSFER_BYTES; ++i) stepDisplay();
   failedModesRemaining = 3; finishDisplay(); assert(!displayOn && failedModesRemaining == 0);
   input("dark\n"); finishDisplay(); assert(!displayOn);
@@ -198,7 +242,7 @@ int main() {
   input("dark\n"); finishDisplay();
   now += 6000; updateCommands();
   assert(!displayOn && !displayAnimationActive() && !displayUpdatePending() && !idleTimerArmed);
-  input("hello\n"); finishDisplay(); assert(displayOn && idleTimerArmed);
+  input("voice demo\n"); finishDisplay(); assert(displayOn && idleTimerArmed);
   // Plain on stays lit across update passes; off turns it off.
   const unsigned beforeSteady = pinWrites;
   executeCommand("on"); assert(ledOn && pinWrites == beforeSteady + 1);
