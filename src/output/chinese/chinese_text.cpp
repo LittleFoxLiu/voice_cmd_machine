@@ -20,7 +20,7 @@ void attach(Adafruit_GFX &screen) {
   font.begin(screen);
   font.setFontMode(0x01);  // Transparent over the shared OLED framebuffer.
   font.setForegroundColor(0x01);
-  font.setFont(u8g2_font_wqy12_t_gb2312);
+  font.setFont(u8g2_font_wqy16_t_gb2312);
   attached = &screen;
 }
 // Decode one BMP UTF-8 character without splitting a multi-byte glyph.
