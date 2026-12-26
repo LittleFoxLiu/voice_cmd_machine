@@ -24,7 +24,7 @@ to identify the model on the board.
 The [continuous replay comparison](docs/VOICE_ACCEPTANCE.md) kept the current
 thresholds and 500 ms block. Unknown speech remains a concern. On ten newer
 `unknown` clips, nine top predictions were commands. The replaced December 21
-export remains in `past_models/20261221_032850_863c2feaa19d_ca5294/export`.
+export remains in `../voice_recog/artifacts/past_models/20261221_032850_863c2feaa19d_ca5294/export`.
 
 - The fully int8 model occupies 125,720 bytes and has 14 labels. Eleven labels
   map to the `voice` display command. The firmware routes confirmed live results
