@@ -84,18 +84,19 @@ void drawTextCopy(Adafruit_GFX *screen, const char *text, int16_t left, uint8_t 
   }
 }
 void drawLine(Adafruit_GFX *screen, const char *text, uint8_t y, uint8_t glyphWidth,
-              uint8_t glyphHeight, uint16_t pixelWidth, bool chinese, uint16_t offset) {
+              uint8_t glyphHeight, uint16_t pixelWidth, bool chinese,
+              ChineseText::Style style, uint16_t offset) {
   for (uint8_t row = y; row < y + glyphHeight; ++row)
     screen->drawFastHLine(0, row, MONITOR_WIDTH, 0x00);
   if (!moves(pixelWidth)) {
-    if (chinese) ChineseText::draw(text, 0, y);
+    if (chinese) ChineseText::draw(text, 0, y, style);
     else drawTextCopy(screen, text, 0, y, glyphWidth, glyphHeight);
     return;
   }
   const int16_t cycle = static_cast<int16_t>(pixelWidth + MARQUEE_GAP);
   // A second copy follows the first across one line for continuous scrolling.
   for (int16_t x = -static_cast<int16_t>(offset); x < MONITOR_WIDTH; x += cycle) {
-    if (chinese) ChineseText::draw(text, x, y);
+    if (chinese) ChineseText::draw(text, x, y, style);
     else drawTextCopy(screen, text, x, y, glyphWidth, glyphHeight);
   }
 }
@@ -153,16 +154,18 @@ bool start(const char *newTitle, const char *newArtist) {
     titleUsesChinese = ChineseText::containsNonAscii(title);
     artistUsesChinese = ChineseText::containsNonAscii(artist);
     if (titleUsesChinese || artistUsesChinese) ChineseText::attach(*screen);
-    titleHeight = titleUsesChinese ? ChineseText::height() : TITLE_GLYPH_HEIGHT;
-    artistHeight = artistUsesChinese ? ChineseText::height() : ARTIST_GLYPH_HEIGHT;
-    titleWidth = titleUsesChinese ? ChineseText::width(title) : textPixels(title, TITLE_GLYPH_WIDTH);
-    artistWidth = artistUsesChinese ? ChineseText::width(artist) : textPixels(artist, ARTIST_GLYPH_WIDTH);
+    titleHeight = titleUsesChinese ? ChineseText::height(ChineseText::Style::Title) : TITLE_GLYPH_HEIGHT;
+    artistHeight = artistUsesChinese ? ChineseText::height(ChineseText::Style::Artist) : ARTIST_GLYPH_HEIGHT;
+    titleWidth = titleUsesChinese ? ChineseText::width(title, ChineseText::Style::Title)
+                                  : textPixels(title, TITLE_GLYPH_WIDTH);
+    artistWidth = artistUsesChinese ? ChineseText::width(artist, ChineseText::Style::Artist)
+                                    : textPixels(artist, ARTIST_GLYPH_WIDTH);
     screen->setCursor(MONITOR_WIDTH - (sizeof(NOW_PLAYING) - 1) * SOURCE_GLYPH_WIDTH, 0);
     screen->print(NOW_PLAYING);
     drawLine(screen, title, TITLE_Y, TITLE_GLYPH_WIDTH, titleHeight,
-             titleWidth, titleUsesChinese, titleOffset);
+             titleWidth, titleUsesChinese, ChineseText::Style::Title, titleOffset);
     drawLine(screen, artist, ARTIST_Y, ARTIST_GLYPH_WIDTH, artistHeight,
-             artistWidth, artistUsesChinese, artistOffset);
+             artistWidth, artistUsesChinese, ChineseText::Style::Artist, artistOffset);
     drawBar(screen, UNKNOWN_PROGRESS);
   } else {
     screen->setCursor(0, 0x18); screen->print("No song");
@@ -193,12 +196,12 @@ void update() {
   if (titleMoves) {
     titleOffset = nextOffset(titleWidth, titleOffset);
     drawLine(screen, title, TITLE_Y, TITLE_GLYPH_WIDTH, titleHeight,
-             titleWidth, titleUsesChinese, titleOffset);
+             titleWidth, titleUsesChinese, ChineseText::Style::Title, titleOffset);
   }
   if (artistMoves) {
     artistOffset = nextOffset(artistWidth, artistOffset);
     drawLine(screen, artist, ARTIST_Y, ARTIST_GLYPH_WIDTH, artistHeight,
-             artistWidth, artistUsesChinese, artistOffset);
+             artistWidth, artistUsesChinese, ChineseText::Style::Artist, artistOffset);
   }
   const uint8_t firstY = artistMoves && !titleMoves ? ARTIST_Y : TITLE_Y;
   const uint8_t lastY = artistMoves ? ARTIST_Y + artistHeight : TITLE_Y + titleHeight;

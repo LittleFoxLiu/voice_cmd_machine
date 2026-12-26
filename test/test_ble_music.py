@@ -1,7 +1,7 @@
 import importlib.util
 from pathlib import Path
 import struct,unittest
-p=Path(__file__).resolve().parents[1]/'scripts/ble_music.py'
+p=Path(__file__).resolve().parents[1]/'laptop_ble/ble_music.py'
 spec=importlib.util.spec_from_file_location('ble_music',p);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
 class MusicTests(unittest.TestCase):
     def test_versioned_binary_protocol(self):self.assertEqual(module.encode(5,100),bytes([1,5,100]))

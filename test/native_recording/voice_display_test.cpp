@@ -152,7 +152,8 @@ int main() {
     assert(chunks[i].offset >= 4 * MONITOR_WIDTH && chunks[i].offset < 6 * MONITOR_WIDTH);
   const unsigned beforeChinese = chineseGlyphDraws;
   input(u8"song 中文歌名|周杰倫\n"); finishDisplay();
-  assert(chineseGlyphDraws >= beforeChinese + 2 && litInRows(24, 26) && litInRows(48, 50) && !litInRows(52, 56));
+  assert(chineseGlyphDraws >= beforeChinese + 2 && litInRows(24, 26) &&
+         litInRows(35, 46) && !litInRows(46, 56));
   input(u8"song 很長很長很長很長的中文歌曲|周杰倫\n"); finishDisplay();
   const unsigned beforeChineseMotion = chineseGlyphDraws;
   const size_t beforeChineseChunks = chunks.size();

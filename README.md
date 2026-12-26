@@ -156,10 +156,10 @@ these boundaries; see [AGENTS.md](AGENTS.md).
 
 ## Spotify song display
 
-The optional Windows sender is `scripts/spotify_music.py`. It reads the playing
+The optional Windows sender is `laptop_ble/spotify_music.py`. It reads the playing
 Spotify title/artist and playback progress from Windows media controls, plus
-the default speaker level from loopback audio. Install `scripts/requirements_spotify.txt` and run
-`python scripts/spotify_music.py` after uploading firmware with the version-2
+the default speaker level from loopback audio. Install `laptop_ble/requirements_spotify.txt` and run
+`python laptop_ble/spotify_music.py` after uploading firmware with the version-2
 BLE song characteristic. The music level still uses protocol version 1.
 See [docs/BLUETOOTH.md](docs/BLUETOOTH.md) for packet details and limitations.
 For a local display check, enter `song Title|Artist`, then `songprogress 50`

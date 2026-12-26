@@ -141,15 +141,15 @@ request rather than reporting success.
 
 ## Independent laptop sender
 
-The optional helper requires Python plus `pip install -r scripts/requirements_ble.txt`.
+The optional helper requires Python plus `pip install -r laptop_ble/requirements_ble.txt`.
 It does not run the old application or add it as a dependency.
 
 ```powershell
-python scripts/ble_music.py --status
-python scripts/ble_music.py --level 35 --duration 10
-python scripts/ble_music.py --wav C:\audio\song.wav
+python laptop_ble/ble_music.py --status
+python laptop_ble/ble_music.py --level 35 --duration 10
+python laptop_ble/ble_music.py --wav C:\audio\song.wav
 # Another local producer can stream integer levels or {"mode":0,"level":50} lines:
-producer | python scripts/ble_music.py --stdin
+producer | python laptop_ble/ble_music.py --stdin
 ```
 
 Use `light_on`, then `music_mode` to enable external light music. Service discovery
@@ -163,8 +163,8 @@ steady 20 ms cadence. Input end/disconnect sends neutral best-effort.
 ### Spotify desktop sender (Windows)
 
 ```powershell
-python -m pip install -r scripts/requirements_spotify.txt
-python scripts/spotify_music.py
+python -m pip install -r laptop_ble/requirements_spotify.txt
+python laptop_ble/spotify_music.py
 # If discovery fails, pass the ESP address with --address.
 ```
 
@@ -183,22 +183,29 @@ light bar to react. The song title display is independent of light mode.
 Use `song Title|Artist` and then `songprogress 50` over serial to test the
 OLED without Spotify. `song` with no argument clears it. English names use the
 existing scaled Adafruit glyphs. Non-ASCII names use the separate U8g2 Chinese
-font adapter in `src/output/chinese/`. The sender preserves BMP UTF-8 in bounded
-packets; unsupported font glyphs show `?`. The GB2312 font omits many traditional
-Chinese characters, so this branch is an experiment rather than complete Unicode
-coverage. The sender does not include Spotify credentials or use its Web API.
-This sender has not been exercised against a live Windows media session yet.
+font adapter in `src/output/chinese/`. The laptop uses OpenCC locally to simplify
+both display fields before UTF-8 truncation and BLE packet creation. The sender
+logs the original text as `Song:` and adds `OLED:` when conversion changes it.
+The display copy also substitutes the common second-person pronoun for the
+feminine variant missing in GB2312. Unsupported glyphs still display as ?.
+Serial song commands bypass the laptop converter.
 
 To start it automatically after signing in to Windows, run:
 
 ```powershell
-.\scripts\install_spotify_startup.ps1
+.\laptop_ble\install_spotify_startup.ps1
 ```
+
+For a manual background start, double-click `laptop_ble\start_background.bat`.
+Both the batch file and the sign-in shortcut run `start_hidden.vbs`, which starts
+`run_spotify_music.ps1`. The watchdog keeps a single instance per Windows session.
+Use `-ShortcutOnly` with the installer to repair the shortcut without reinstalling
+packages. Watchdog logs are in `%LOCALAPPDATA%\VoiceCmdMachine\spotify_watchdog.log`.
 
 The installer creates a dedicated `.venv-spotify` environment and a shortcut in
 your personal Startup folder. The hidden sender retries BLE connections and logs
 to `%LOCALAPPDATA%\VoiceCmdMachine\spotify_music.log`. To disable future
-startup, run `.\scripts\install_spotify_startup.ps1 -Remove`. It starts after
+startup, run `.\laptop_ble\install_spotify_startup.ps1 -Remove`. It starts after
 you sign in, when Windows makes desktop audio and BLE available.
 
 ## Validation and limits

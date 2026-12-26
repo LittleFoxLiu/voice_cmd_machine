@@ -7,6 +7,9 @@ import argparse
 import asyncio
 from datetime import datetime, timezone
 import math
+import json
+import os
+from pathlib import Path
 import sys
 import threading
 import time
@@ -17,6 +20,35 @@ SAMPLE_RATE = 48000
 FRAME_SAMPLES = 960
 MUSIC_STALE_SECONDS = 0.5
 PROGRESS_INTERVAL_SECONDS = 1.0
+OPERATION_TIMEOUT_SECONDS = 20.0
+CAPTURE_TIMEOUT_SECONDS = 15.0
+
+
+class Heartbeat:
+    """Report actual sender progress, never from an independent timer thread."""
+    def __init__(self, path=None):
+        self.path = Path(path) if path else None
+        self.last_write = None
+        self.sequence = 0
+
+    def pulse(self, state, force=False):
+        if self.path is None:
+            return
+        now = time.monotonic()
+        if not force and self.last_write is not None and now - self.last_write < 2.0:
+            return
+        self.sequence += 1
+        temporary = self.path.with_suffix('.tmp')
+        temporary.write_text(json.dumps({
+            'pid': os.getpid(), 'sequence': self.sequence, 'state': state,
+            'utc': datetime.now(timezone.utc).isoformat(),
+        }), encoding='utf-8')
+        os.replace(temporary, self.path)
+        self.last_write = now
+
+
+async def bounded(awaitable):
+    return await asyncio.wait_for(awaitable, timeout=OPERATION_TIMEOUT_SECONDS)
 
 
 class LoopbackLevels:
@@ -28,6 +60,7 @@ class LoopbackLevels:
         self.value = 0
         self.updated = 0.0
         self.error = None
+        self.started_at = time.monotonic()
         self.thread = threading.Thread(target=self._capture, daemon=True)
 
     def start(self):
@@ -54,6 +87,13 @@ class LoopbackLevels:
         except Exception as exc:
             with self.lock:
                 self.error = str(exc)
+
+    def check_health(self):
+        with self.lock:
+            if self.error:
+                raise RuntimeError(f'Laptop speaker loopback failed: {self.error}')
+            if time.monotonic() - (self.updated or self.started_at) > CAPTURE_TIMEOUT_SECONDS:
+                raise RuntimeError('Laptop speaker loopback stopped producing samples')
 
     def snapshot(self):
         with self.lock:
@@ -116,25 +156,32 @@ async def connect_device(address, scanner):
 
 
 async def send(args):
+    heartbeat = Heartbeat(getattr(args, 'heartbeat_file', None))
+    heartbeat.pulse('starting', force=True)
     try:
         from bleak import BleakClient, BleakScanner
+        from song_text import SongText
         from winrt.windows.media.control import (
             GlobalSystemMediaTransportControlsSessionManager as SessionManager,
             GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
         )
     except ImportError as exc:
-        raise RuntimeError('Install dependencies with: python -m pip install -r scripts/requirements_spotify.txt') from exc
+        raise RuntimeError('Install dependencies with: python -m pip install -r laptop_ble/requirements_spotify.txt') from exc
 
+    song_text = SongText()
     manager = None
     levels = LoopbackLevels(args.gain, args.speaker)
     levels.start()
     try:
         while True:
             try:
+                levels.check_health()
+                heartbeat.pulse('connecting', force=True)
                 if manager is None:
-                    manager = await SessionManager.request_async()
-                device = await connect_device(args.address, BleakScanner)
-                async with BleakClient(device) as client:
+                    manager = await bounded(SessionManager.request_async())
+                device = await bounded(connect_device(args.address, BleakScanner))
+                heartbeat.pulse('device-found', force=True)
+                async with BleakClient(device, timeout=OPERATION_TIMEOUT_SECONDS) as client:
                     level_char = client.services.get_characteristic(INPUT_UUID)
                     info_char = client.services.get_characteristic(INFO_UUID)
                     if level_char is None or info_char is None:
@@ -153,35 +200,42 @@ async def send(args):
                     next_metadata = 0.0
                     while client.is_connected:
                         started = time.monotonic()
+                        levels.check_health()
                         if started >= next_metadata:
                             try:
-                                current = await spotify_track(manager, PlaybackStatus.PLAYING)
+                                current = await bounded(spotify_track(manager, PlaybackStatus.PLAYING))
                             except Exception as exc:
-                                print(f'Spotify metadata read failed: {exc}', file=sys.stderr, flush=True)
+                                raise RuntimeError(f'Spotify metadata read failed: {exc}') from exc
                             next_metadata = time.monotonic() + args.metadata_interval
                         level = levels.snapshot() if current else 0
-                        await client.write_gatt_char(level_char, encode(args.mode, level), response=level_response)
+                        await bounded(client.write_gatt_char(level_char, encode(args.mode, level), response=level_response))
+                        heartbeat.pulse('streaming' if current else 'idle')
                         track = current[:2] if current else None
                         track_changed = track != previous_track
                         if track_changed:
                             sequence = (sequence + 1) & 0xFF
                             title, artist = track if track else ('', '')
-                            for frame in song_frames(title, artist, sequence):
-                                await client.write_gatt_char(info_char, frame, response=True)
+                            display_title, display_artist = song_text.for_display(title, artist)
+                            for frame in song_frames(display_title, display_artist, sequence):
+                                await bounded(client.write_gatt_char(info_char, frame, response=True))
+                                heartbeat.pulse('metadata')
                             print(f'Song: {title} - {artist}' if track else 'Song: stopped', flush=True)
+                            if (display_title, display_artist) != (title, artist):
+                                print(f'OLED: {display_title} - {display_artist}', flush=True)
                             previous_track = track
                             previous_progress = object()
                         if current and current[2] != previous_progress and (
                                 track_changed or started - last_progress_sent >= PROGRESS_INTERVAL_SECONDS):
-                            await client.write_gatt_char(
-                                info_char, progress_frame(current[2], sequence), response=True)
+                            await bounded(client.write_gatt_char(
+                                info_char, progress_frame(current[2], sequence), response=True))
                             previous_progress = current[2]
                             last_progress_sent = time.monotonic()
                         await asyncio.sleep(max(0, INTERVAL - (time.monotonic() - started)))
             except Exception as exc:
-                if levels.error:
-                    raise RuntimeError(f'Laptop speaker loopback failed: {levels.error}') from exc
-                print(f'Spotify sender retry: {exc}', file=sys.stderr, flush=True)
+                levels.check_health()
+                manager = None  # Reacquire Windows media sessions after failures/resume.
+                print(f'Spotify sender retry: {type(exc).__name__}: {exc}', file=sys.stderr, flush=True)
+            heartbeat.pulse('retrying', force=True)
             await asyncio.sleep(2.0)
     finally:
         levels.stop.set()
@@ -194,6 +248,7 @@ def main():
     parser.add_argument('--mode', type=int, default=0, help='Light-bar rhythm mode 0..5')
     parser.add_argument('--gain', type=float, default=2.5, help='Loopback RMS gain before scaling to 0..100')
     parser.add_argument('--metadata-interval', type=float, default=1.0, help='Spotify metadata poll seconds')
+    parser.add_argument('--heartbeat-file', help=argparse.SUPPRESS)
     args = parser.parse_args()
     encode(args.mode, 0)
     if not math.isfinite(args.gain) or args.gain <= 0 or not math.isfinite(args.metadata_interval) or args.metadata_interval <= 0:

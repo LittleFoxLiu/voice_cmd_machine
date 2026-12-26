@@ -96,7 +96,7 @@ class LatestInput:
 
 async def send(args):
     try:from bleak import BleakClient,BleakScanner
-    except ImportError:raise ValueError('Install BLE support: python -m pip install -r scripts/requirements_ble.txt') from None
+    except ImportError:raise ValueError('Install BLE support: python -m pip install -r laptop_ble/requirements_ble.txt') from None
     device=args.address
     if not device:
         device=await BleakScanner.find_device_by_filter(lambda _,adv:SERVICE_UUID.lower() in [x.lower() for x in adv.service_uuids],timeout=10)
