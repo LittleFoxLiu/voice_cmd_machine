@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include "diagnostics/error_manager.h"
 #include <ESP_I2S.h>
 #include <cassert>
 #include <cstring>
@@ -38,11 +39,16 @@ int main() {
   assert(audio_capture_read(pcm,1)==1 && pcm[0]==43);
   frame(65536*2000,0);frame(65536*3000,0);FakeI2S::triggerOverflow();
   assert(audio_capture_read(pcm,256)==0 && audio_capture_last_error()==ESP_FAIL && FakeI2S::audio.empty());
+  assert(Diagnostics::statistics().last.code == ErrorCode::MicrophoneOverflow);
   frame(65536*4000,0);assert(audio_capture_read(pcm,256)==1 && pcm[0]==4000 && audio_capture_last_error()==0);
   const unsigned reads=FakeI2S::readCalls;
   assert(audio_capture_read(nullptr,256)==0 && audio_capture_read(pcm,0)==0 && FakeI2S::readCalls==reads);
   FakeI2S::readError=ESP_FAIL;assert(audio_capture_read(pcm,256)==0 && audio_capture_last_error()==ESP_FAIL);
+  assert(Diagnostics::statistics().last.code == ErrorCode::MicrophoneRead);
   FakeI2S::readError=ESP_OK;FakeI2S::audio.push_back(1);assert(audio_capture_read(pcm,256)==0 && audio_capture_last_error()==ESP_FAIL);
+  const auto partial = Diagnostics::statistics().last;
+  assert(partial.code == ErrorCode::MicrophoneAlignment && partial.driver == ESP_FAIL);
+  assert(partial.value == 1 && partial.reference == 8);
   audio_capture_stop();assert(!audio_capture_is_running() && FakeI2S::endCalls==3);
   assert(audio_capture_read(pcm,256)==0);assert(audio_capture_start());
   audio_capture_stop();

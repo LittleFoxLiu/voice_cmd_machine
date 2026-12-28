@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include "diagnostics/error_manager.h"
 #include <Adafruit_SH110X.h>
 #include <Wire.h>
 #include <cassert>
@@ -52,6 +53,8 @@ int main() {
   Wire.errors.push_back(5);
   size_t before = Wire.transactions.size();
   assert(!writeDisplayBufferChunk(144, 16) && Wire.transactions.size() == before + 1);
+  const auto nack = Diagnostics::statistics().last;
+  assert(nack.code == ErrorCode::DisplayTransfer && nack.driver == 5 && nack.value == nack.reference);
   assert(writeDisplayBufferChunk(144, 16));
   assert(Wire.transactions[before].bytes == Wire.transactions[before + 1].bytes);
 
@@ -63,6 +66,9 @@ int main() {
   // A short queued data write fails; retry re-addresses the same chunk.
   Wire.writeLimit = 7; before = Wire.transactions.size();
   assert(!writeDisplayBufferChunk(144, 16));
+  const auto shortWrite = Diagnostics::statistics().last;
+  assert(shortWrite.code == ErrorCode::DisplayShortWrite);
+  assert(shortWrite.driver == 0 && shortWrite.value < shortWrite.reference);
   Wire.writeLimit = 0xFFFFFFFF; assert(writeDisplayBufferChunk(144, 16));
   assert(Wire.transactions[before].bytes == Wire.transactions[before + 2].bytes);
   assert(sendDisplayCommands(off, sizeof(off)));

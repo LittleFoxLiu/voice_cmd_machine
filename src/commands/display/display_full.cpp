@@ -2,6 +2,7 @@
 #include "control/microphone_control.h"
 
 #include <Arduino.h>
+#include "diagnostics/error_manager.h"
 #include <Adafruit_GFX.h>
 
 #include "output/display_control.h"
@@ -19,7 +20,7 @@ void run() {
       DisplayMode::POWER_ON,
   };
   if (screen == nullptr || !requestDisplayMode(commands, sizeof(commands))) {
-    Serial.println("Display: could not enable full brightness.");
+    REPORT_ERROR(ErrorCode::DisplayRequest);
     return;
   }
   screen->fillScreen(1);  // Keep the local graphics buffer consistent.

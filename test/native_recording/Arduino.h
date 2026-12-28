@@ -7,6 +7,16 @@
 #include <deque>
 #include <string>
 #include <vector>
+// Single-thread fixtures catch unbalanced or nested critical sections.
+using portMUX_TYPE = bool;
+constexpr bool portMUX_INITIALIZER_UNLOCKED = false;
+inline void portENTER_CRITICAL(bool *lock) { assert(!*lock); *lock = true; }
+inline void portEXIT_CRITICAL(bool *lock) { assert(*lock); *lock = false; }
+struct MockHeap {
+  uint32_t available = 65536;
+  uint32_t getFreeHeap() const { return available; }
+};
+inline MockHeap ESP;
 unsigned long millis();
 void delay(unsigned long duration);
 bool recording_binary_frame_active();

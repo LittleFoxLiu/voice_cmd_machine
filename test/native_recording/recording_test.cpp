@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include "diagnostics/error_manager.h"
 #include <algorithm>
 #include <cassert>
 #include <cstring>
@@ -64,7 +65,7 @@ int main(int argc,char **argv) {
   handleSerialInput(); assert(commands.size() == beforeBacklog + 1 && Serial.input.empty());
   // No-argument commands still work; recording arguments complete on Enter.
   input("record\n"); assert(!recording_is_busy());
-  assert(Serial.logs.back().find("Usage: record <label> [positive_sample_number]") != std::string::npos);
+  assert(Diagnostics::statistics().last.code == ErrorCode::RecordArguments);
   input("record light_on"); assert(!recording_is_busy());
   input(" 7\r\n"); assert(recording_is_busy());
   assert(recordingLEDOn && commands.back() == "on" && recognitionPauses == 1);
@@ -112,7 +113,9 @@ int main(int argc,char **argv) {
   assert(!recording_is_busy());
   // Missing audio and a disconnected receiver release the recording allocation.
   Serial.output.clear(); assert(recording_start("hello",1)); now+=3000; recording_poll(); assert(!recordingLEDOn);pump(); assert(packets().front().type==4);
+  assert(Diagnostics::statistics().last.code == ErrorCode::RecordingTimeout);
   Serial.output.clear(); assert(recording_start("hello",1)); recording_process_audio(waveform.data(),waveform.size()); assert(!recordingLEDOn); Serial.writable=0; recording_poll();now+=5000;recording_poll();assert(!recording_is_busy());Serial.writable=9;
+  assert(Diagnostics::statistics().last.code == ErrorCode::RecordingTransfer);
   // Recording controls also work through the dispatcher without serial input.
   // Start/cancel before any PCM arrives still notifies recognition immediately.
   const unsigned beforeImmediatePause = recognitionPauses;
@@ -141,7 +144,7 @@ int main(int argc,char **argv) {
   input(" \t\r\n"); assert(commands.size() == beforePartial + 1);
   // Reject the whole oversized line and recover on the following line.
   input(std::string(0x80, 'x').c_str()); input(" on\n");
-  assert(Serial.logs.back().find("line too long") != std::string::npos);
+  assert(Diagnostics::statistics().last.code == ErrorCode::SerialLine);
   assert(commands.size() == beforePartial + 1);
   input("hello\n"); assert(commands.size() == beforePartial + 2 && commands.back() == "hello");
   // Repeated cancellation and completion must support immediate new recordings.

@@ -4,6 +4,7 @@
 #include "control/microphone_control.h"
 
 #include <Arduino.h>
+#include "diagnostics/error_manager.h"
 #include <string.h>
 
 namespace {
@@ -25,7 +26,7 @@ void showSong(const char *information) {
   copyField(artist, sizeof(artist), separator ? separator + 1 : nullptr, '\0');
   setQuietDisplayTimer(title[0] == '\0');
   if (!SongAnimation::start(title, artist))
-    Serial.println("Display: could not queue song information.");
+    REPORT_ERROR(ErrorCode::DisplayRequest);
 }
 void receiveProgress(const char *value) {
   if (!value || !value[0]) return;

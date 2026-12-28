@@ -3,6 +3,8 @@
 #include <cassert>
 #include <iostream>
 #include "control/commands.h"
+#include "diagnostics/error_manager.h"
+#include "diagnostics/system_monitor.h"
 #include "output/display_control.h"
 #include "control/flow_control.h"
 #include "control/microphone_control.h"
@@ -48,8 +50,22 @@ void updateDisplayControl() {
   assert(!partialPacket && !events.empty() && events.back() == "audio");
   events.emplace_back("display step");
 }
+namespace Diagnostics {
+void initializeMonitor() {
+  assert(events.back() == "start capture");
+  events.emplace_back("init diagnostics");
+}
+void updateMonitor() {
+  assert(events.back() == (partialPacket ? "audio" : "display step"));
+  events.emplace_back("monitor");
+}
+void processErrors() {
+  assert(!busy && !partialPacket && events.back() == "monitor");
+  events.emplace_back("errors");
+}
+}
 void updateLog() {
-  assert(!busy && !partialPacket && events.back() == "display step");
+  assert(!busy && !partialPacket && events.back() == "errors");
   events.emplace_back("serial drain");
 }
 void recording_poll() { events.emplace_back("recorder"); }
@@ -60,7 +76,7 @@ size_t count(const char *event) { return std::count(events.begin(), events.end()
 int main() {
   loop(); assert(events.empty());
   setup();
-  assert(events.front() == "init serial" && events.back() == "start capture");
+  assert(events.front() == "init serial" && events.back() == "init diagnostics");
   assert(count("init BLE") == 1);
   assert(count("init OLED") == 1 && count("init model") == 1 && count("queue full") == 1);
   const size_t initializedEvents = events.size();
@@ -70,6 +86,7 @@ int main() {
   assert(events.front() == "audio" && events.back() == "yield");
   assert(count("audio") == 2 && count("display step") == 1);
   assert(count("serial") == 1 && count("voice") == 1 && count("commands") == 1 && count("recorder") == 1);
+  assert(count("monitor") == 1 && count("errors") == 1);
   assert(now == 1 && count("BLE tick") == 1 && count("serial drain") == 1);
 
   // Binary frame protection pauses all tasks that may print application text;
@@ -77,6 +94,7 @@ int main() {
   busy = partialPacket = true;
   events.clear(); loop();
   assert(count("audio") == 2 && count("recorder") == 1 && count("yield") == 1);
+  assert(count("monitor") == 1 && count("errors") == 0);
   assert(count("serial drain") == 0 && count("display step") == 0 && count("commands") == 0 && count("serial") == 0 && count("voice") == 0);
 
   // During capture, or between binary frames, short display work can proceed

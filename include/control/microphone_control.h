@@ -18,6 +18,8 @@ constexpr bool LOG_LEVELS = false;  // Enable one peak report per second for tun
 
 bool initializeMicrophoneControl();
 void handleMicrophoneControl();
+// Main-loop timestamp of the last nonempty DMA read, initially the start time.
+uint32_t microphoneLastSamplesAt();
 // Latest peak amplitude, scaled to 16-bit PCM and measured relative to its mean.
 float getMicrophonePeak();
 

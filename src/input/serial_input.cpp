@@ -1,6 +1,7 @@
 #include "input/serial_input.h"
 
 #include <Arduino.h>
+#include "diagnostics/error_manager.h"
 #include <ctype.h>
 
 #include "control/commands.h"
@@ -14,7 +15,7 @@ bool lineTooLong = false;
 
 void finishLine() {
   if (lineTooLong) {
-    Serial.println("Input line too long. Ignored.");
+    REPORT_ERROR(ErrorCode::SerialLine);
   } else {
     serialLine[lineLength] = '\0';
     char *command = serialLine;

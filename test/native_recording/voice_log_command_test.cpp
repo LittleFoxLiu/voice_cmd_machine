@@ -9,6 +9,7 @@
 #include <cstdio>
 
 RecordingMockSerial Serial;
+unsigned long millis() { return 0; }
 namespace VoiceModelData {
 const char sha256[] = "logger-native-fixture";
 const float confidence_threshold = 0.8f;

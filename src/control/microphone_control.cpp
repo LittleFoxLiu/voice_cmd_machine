@@ -46,8 +46,7 @@ bool idleTimerArmed = true;
 bool quietResetPending = false;
 unsigned long quietSince = 0;
 unsigned long lastLevelReport = 0;
-unsigned long lastErrorReport = 0;
-bool errorReported = false;
+uint32_t lastSamplesAt = 0;
 
 void resetWindow() {
   sampleSum = 0;
@@ -132,7 +131,7 @@ bool initializeMicrophoneControl() {
   quietResetPending = false;
   quietSince = startedAt;
   lastLevelReport = startedAt;
-  errorReported = false;
+  lastSamplesAt = startedAt;
   microphoneReady = true;
   queueSerialText("INMP441 input initialized: SD=GPIO5, SCK=GPIO6, WS=GPIO7, left channel.\r\n");
   queueSerialFormat("INMP441: keep surroundings quiet for %lu ms of background calibration after warmup.\n",
@@ -150,20 +149,15 @@ void handleMicrophoneControl() {
   for (uint8_t read = 0; read < MAX_READS_PER_SERVICE; ++read) {
     const size_t count = audio_capture_read(samples, READ_FRAMES);
     if (audio_capture_last_error() != 0) {
-      const unsigned long now = millis();
       resetWindow();
       quietResetPending = true;
       voiceTestCaptureError();
       voice_model_reset_audio();
       recording_capture_error();
-      if (!recording_is_busy() && (!errorReported || now - lastErrorReport >= REPORT_INTERVAL_MS)) {
-        Serial.printf("INMP441: I2S read failed (code %d).\n", audio_capture_last_error());
-        lastErrorReport = now;
-        errorReported = true;
-      }
       return;
     }
     if (count == 0) return;
+    lastSamplesAt = millis();
     if (!warmupComplete) {
       if (millis() - startedAt < Config::STARTUP_IGNORE_MS) {
         resetWindow();
@@ -208,6 +202,8 @@ void handleMicrophoneControl() {
     }
   }
 }
+
+uint32_t microphoneLastSamplesAt() { return lastSamplesAt; }
 
 float getMicrophonePeak() {
   return lastPeak;

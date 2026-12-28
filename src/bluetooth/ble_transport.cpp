@@ -3,6 +3,7 @@
 #include "bluetooth/ble_config.h"
 #include "ble_internal.h"
 #include <Arduino.h>
+#include "diagnostics/error_manager.h"
 #include <NimBLEDevice.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -16,11 +17,29 @@ bool hasJob = false;
 uint32_t generation = 0;
 }
 
-void transportError(TransportError code) {
+void transportError(TransportError code, int driver, uint32_t elapsed) {
   portENTER_CRITICAL(&stateLock);
   status.lastError = code;
   ++status.failures;
   portEXIT_CRITICAL(&stateLock);
+  // Setup and radio-worker calls only. Keep the existing BLE status numbers.
+  switch (code) {
+    case Ok: return;
+    case Heap: REPORT_ERROR(ErrorCode::BleHeap); break;
+    case Init: REPORT_ERROR(ErrorCode::BleInit); break;
+    case Worker: REPORT_ERROR(ErrorCode::BleWorker, driver); break;
+    case Scan: REPORT_ERROR(ErrorCode::BleScan); break;
+    case Connect:
+      REPORT_ERROR(driver == BLE_HS_ETIMEOUT ? ErrorCode::BleConnectTimeout : ErrorCode::BleConnect, driver);
+      break;
+    case Discovery: REPORT_ERROR(ErrorCode::BleDiscovery); break;
+    case Write: REPORT_ERROR(ErrorCode::BleWrite); break;
+    case Acknowledgement:
+      REPORT_ERROR(ErrorCode::BleAck, driver, elapsed, Config::ACK_TIMEOUT_MS);
+      break;
+    case Crypto: REPORT_ERROR(ErrorCode::BleCrypto, driver); break;
+    case Cancelled: REPORT_ERROR(ErrorCode::BleCancelled); break;
+  }
 }
 void transportLastError(TransportError code) {
   portENTER_CRITICAL(&stateLock); status.lastError = code; portEXIT_CRITICAL(&stateLock);
@@ -99,9 +118,10 @@ bool startTransport() {
   esp_log_level_set("NimBLE", ESP_LOG_NONE);
   NimBLEDevice::setMTU(0x17);
   TransportError startupError = startLaptopLink();
-  if (startupError == Ok) startupError = startLightBarLink();
+  int driver = 0;
+  if (startupError == Ok) startupError = startLightBarLink(driver);
   if (startupError != Ok) {
-    transportError(startupError);
+    transportError(startupError, driver);
     resetLightBarLink();
     resetLaptopLink();
     NimBLEDevice::deinit(true);

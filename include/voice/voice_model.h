@@ -11,6 +11,13 @@ struct VoicePrediction {
   uint32_t inference_us;
 };
 
+// Main-loop snapshot. Worker-owned fields are copied together under the result lock.
+struct VoiceModelStatus {
+  bool initialized, paused, busy, started;
+  uint32_t queuedAt, startedAt;
+};
+VoiceModelStatus voice_model_status();
+
 bool voice_model_init();
 // Receives exactly the same signed PCM16 samples used for dataset collection.
 void voice_model_process_audio(const int16_t *samples, size_t count);

@@ -1,9 +1,9 @@
-#include <Arduino.h>
+#include "diagnostics/error_manager.h"
 #include "control/command_handler.h"
 #include "bluetooth/ble_bridge.h"
 namespace {
 void run(const char *label) {
-  if (!Bluetooth::queueLightCommand(label)) Serial.println("BLE: unsupported label or delivery paused.");
+  if (!Bluetooth::queueLightCommand(label)) REPORT_ERROR(ErrorCode::BleRejected);
 }
 void status() { Bluetooth::reportStatus(); }
 const CommandHandler direct("ble_light", CommandTarget::Bluetooth, run);

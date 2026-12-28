@@ -15,6 +15,7 @@
 #include <tensorflow/lite/schema/schema_generated.h>
 
 #include "control/commands.h"
+#include "diagnostics/error_manager.h"
 #include "output/log.h"
 #include "voice/recording.h"
 #include "voice/generated/voice_model_data.h"
@@ -58,6 +59,8 @@ alignas(tflite::MicroInterpreter) uint8_t interpreterStorage[sizeof(tflite::Micr
 TaskHandle_t worker = nullptr;
 portMUX_TYPE resultLock = portMUX_INITIALIZER_UNLOCKED;
 bool jobBusy = false;
+bool workerStarted = false;
+uint32_t queuedAt = 0, workerStartedAt = 0;
 uint32_t captureEpoch = 0, jobEpoch = 0, resultEpoch = 0;
 bool resultReady = false, resultOk = false;
 unsigned long resultAt = 0, jobAt = 0;
@@ -88,7 +91,8 @@ void releaseMemory() {
   heap_caps_free(arena); arena = nullptr; arenaBytes = 0;
 }
 
-bool failInitialization(const char *message) {
+bool failInitialization(const char *message, ErrorCode code = ErrorCode::ModelInit, int driver = 0) {
+  REPORT_ERROR(code, driver);
   Serial.printf("Voice: %s; existing commands, recording and quiet monitoring remain available.\n", message);
   releaseMemory();
   return false;
@@ -116,7 +120,7 @@ bool resumeCapture() {
   if (ringRetryPending && now - lastRingAttempt < RING_RETRY_MS) return false;
   if (!allocateRing()) {
     lastRingAttempt = now;
-    if (!ringRetryPending) Serial.println("Voice: cannot restore audio window, retrying.");
+    REPORT_ERROR(ErrorCode::RingAllocation, 0, RING_BYTES, ESP.getFreeHeap());
     ringRetryPending = true;
     return false;
   }
@@ -131,7 +135,9 @@ bool queueWindowInference(const Features::WindowPosition &position) {
   // Preserve the result mailbox until the main loop has consumed it.
   if (!jobBusy && !resultReady) {
     jobBusy = true; jobEpoch = captureEpoch;
-    jobAt = millis() - static_cast<unsigned long>(position.lag * 0x03E8 / Features::SAMPLE_RATE);
+    workerStarted = false;
+    queuedAt = millis();
+    jobAt = queuedAt - static_cast<unsigned long>(position.lag * 0x03E8 / Features::SAMPLE_RATE);
     jobSamples = audioSamples - static_cast<uint32_t>(position.lag);
     jobWindowStart = position.start;
     schedule = true;
@@ -143,6 +149,7 @@ bool queueWindowInference(const Features::WindowPosition &position) {
     portENTER_CRITICAL(&resultLock);
     jobBusy = false;
     portEXIT_CRITICAL(&resultLock);
+    REPORT_ERROR(ErrorCode::Snapshot);
     return false;
   }
   scheduledEnd = position.end;
@@ -156,6 +163,11 @@ void inferenceWorker(void *) {
   uint32_t cacheEpoch = UINT32_MAX;
   for (;;) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    const uint32_t startedAt = millis();
+    portENTER_CRITICAL(&resultLock);
+    workerStartedAt = startedAt;
+    workerStarted = true;
+    portEXIT_CRITICAL(&resultLock);
     VoicePrediction prediction = {};
     const int64_t started = esp_timer_get_time();
     if (cacheEpoch != jobEpoch) {
@@ -165,6 +177,7 @@ void inferenceWorker(void *) {
     bool ok = extractor->extract(snapshot, Features::SAMPLE_COUNT, jobWindowStart,
                                  features, Features::FEATURE_COUNT);
     prediction.feature_us = static_cast<uint32_t>(esp_timer_get_time() - started);
+    if (!ok) REPORT_ERROR(ErrorCode::Features);
     if (ok) {
       for (size_t i = 0; i < Features::FEATURE_COUNT; ++i) {
         long value = lroundf(features[i] / input->params.scale) + input->params.zero_point;
@@ -173,8 +186,10 @@ void inferenceWorker(void *) {
         input->data.int8[i] = static_cast<int8_t>(value);
       }
       const int64_t inferenceStarted = esp_timer_get_time();
-      ok = interpreter->Invoke() == kTfLiteOk;
+      const auto invoked = interpreter->Invoke();
+      ok = invoked == kTfLiteOk;
       prediction.inference_us = static_cast<uint32_t>(esp_timer_get_time() - inferenceStarted);
+      if (!ok) REPORT_ERROR(ErrorCode::Inference, invoked);
     }
     if (ok) {
       size_t best = 0;
@@ -247,19 +262,20 @@ bool voice_model_init() {
   const uint32_t heapBefore = ESP.getFreeHeap();
   arena = static_cast<uint8_t *>(heap_caps_aligned_alloc(16, arenaBytes, MALLOC_CAP_8BIT));
   if (!arena || !allocateRing())
-    return failInitialization("not enough contiguous RAM for model and audio window");
+    return failInitialization("not enough contiguous RAM for model and audio window", ErrorCode::ModelAllocation);
   snapshot = static_cast<int16_t *>(heap_caps_malloc(Features::SAMPLE_COUNT * sizeof(int16_t), MALLOC_CAP_8BIT));
   extractor = new (std::nothrow) Features::WindowFeatureCache();
   features = new (std::nothrow) float[Features::FEATURE_COUNT];
   if (!snapshot || !extractor || !features)
-    return failInitialization("not enough contiguous RAM for inference buffers");
+    return failInitialization("not enough contiguous RAM for inference buffers", ErrorCode::ModelAllocation);
   if (resolver.AddConv2D() != kTfLiteOk || resolver.AddDepthwiseConv2D() != kTfLiteOk ||
       resolver.AddAveragePool2D() != kTfLiteOk || resolver.AddFullyConnected() != kTfLiteOk ||
       resolver.AddReshape() != kTfLiteOk || resolver.AddSoftmax() != kTfLiteOk)
     return failInitialization("could not register model operators");
   interpreter = new (interpreterStorage) tflite::MicroInterpreter(model, resolver, arena, arenaBytes);
-  if (interpreter->AllocateTensors() != kTfLiteOk)
-    return failInitialization("TFLM tensor allocation failed");
+  const auto allocation = interpreter->AllocateTensors();
+  if (allocation != kTfLiteOk)
+    return failInitialization("TFLM tensor allocation failed", ErrorCode::ModelAllocation, allocation);
   if (interpreter->inputs_size() != 1 || interpreter->outputs_size() != 1)
     return failInitialization("expected exactly one input and one output tensor");
   input = interpreter->input(0); output = interpreter->output(0);
@@ -272,9 +288,10 @@ bool voice_model_init() {
       output->bytes != Data::label_count || !isfinite(input->params.scale) ||
       !isfinite(output->params.scale) || input->params.scale <= 0 || output->params.scale <= 0)
     return failInitialization("model tensor shapes or int8 quantization do not match");
-  if (xTaskCreate(inferenceWorker, "voice_infer", Config::WORKER_STACK_BYTES,
-                  nullptr, tskIDLE_PRIORITY + 1, &worker) != pdPASS)
-    return failInitialization("could not start the inference worker");
+  const auto created = xTaskCreate(inferenceWorker, "voice_infer", Config::WORKER_STACK_BYTES,
+                                   nullptr, tskIDLE_PRIORITY + 1, &worker);
+  if (created != pdPASS)
+    return failInitialization("could not start the inference worker", ErrorCode::ModelWorker, created);
   audioWindow.reset(ring);
   initialized = true;
   queueSerialFormat("Voice: %u labels, model %u bytes, arena %u/%u bytes, heap %u -> %u, largest block %u.\n",
@@ -323,6 +340,10 @@ void voice_model_poll() {
   portEXIT_CRITICAL(&resultLock);
   const unsigned long now = millis();
   if (!ready || epoch != captureEpoch) return;
+  // The mailbox is consumed here and may be empty at the next monitor tick.
+  const uint32_t ageMs = now - at;
+  if (ageMs >= Diagnostics::Config::PREDICTION_MS)
+    REPORT_ERROR(ErrorCode::PredictionOld, 0, ageMs, Diagnostics::Config::PREDICTION_MS);
   if (Config::RESULT_MAX_AGE_MS > 0 && now - at > Config::RESULT_MAX_AGE_MS) {
     WakeCommand::resetAcceptance();
     if (now - lastLogAt >= Config::LOG_INTERVAL_MS) {
@@ -334,9 +355,7 @@ void voice_model_poll() {
   }
   if (!ok) {
     WakeCommand::clearConfirmation();
-    if (now - lastLogAt >= Config::LOG_INTERVAL_MS) {
-      Serial.println("Voice: feature extraction or TFLM inference failed."); lastLogAt = now;
-    }
+    // The worker recorded the specific failure before publishing this result.
     return;
   }
   int index = -1;
@@ -368,6 +387,14 @@ void voice_model_poll() {
                       decision.accepted ? "command executed" : "no command executed");
     lastLogAt = now;
   }
+}
+
+VoiceModelStatus voice_model_status() {
+  portENTER_CRITICAL(&resultLock);
+  const VoiceModelStatus status = {initialized, testActive || !ring, jobBusy,
+                                   workerStarted, queuedAt, workerStartedAt};
+  portEXIT_CRITICAL(&resultLock);
+  return status;
 }
 
 bool voice_model_is_enabled() { return initialized && Data::is_production; }

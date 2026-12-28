@@ -1,6 +1,7 @@
 #include "voice/recording.h"
 
 #include <Arduino.h>
+#include "diagnostics/error_manager.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -88,6 +89,7 @@ void queuePacket() {
           static_cast<unsigned long>(AudioCaptureConfig::SAMPLE_RATE_HZ),
           static_cast<unsigned>(AudioCaptureConfig::WINDOW_SAMPLES));
       if (length < 0 || static_cast<size_t>(length) >= sizeof(payload)) {
+        REPORT_ERROR(ErrorCode::RecordingMetadata);
         fail("Recording metadata is too large."); return;
       }
       bytes = static_cast<size_t>(length);
@@ -147,16 +149,18 @@ void advancePacket() {
 
 bool recording_start(const char *requestedLabel, uint32_t requestedNumber) {
   if (recording_is_busy()) {
-    Serial.println("Recording: busy; use stoprecord first.");
+    REPORT_ERROR(ErrorCode::RecordingBusy);
     return false;
   }
   if (++nextId == 0) ++nextId;
   recordingId = nextId;
   sequence = 0;
   if (!validLabel(requestedLabel)) {
+    REPORT_ERROR(ErrorCode::RecordingLabel);
     fail("Invalid label; use lowercase letters, digits and underscores (max 48)."); return false;
   }
   if (!microphoneControlReadyForRecording()) {
+    REPORT_ERROR(ErrorCode::CaptureUnavailable);
     fail("Microphone is unavailable or warming up; retry after initialization."); return false;
   }
   snprintf(label, sizeof(label), "%s", requestedLabel);
@@ -172,6 +176,7 @@ bool recording_start(const char *requestedLabel, uint32_t requestedNumber) {
   microphonePauseRecognitionForRecording();
   clip = static_cast<int16_t *>(malloc(AudioCaptureConfig::WINDOW_SAMPLES * sizeof(int16_t)));
   if (!clip) {
+    REPORT_ERROR(ErrorCode::ClipAllocation, 0, AudioCaptureConfig::WINDOW_SAMPLES, sizeof(int16_t));
     fail("Insufficient heap for the recording buffer.");
     return false;
   }
@@ -204,7 +209,10 @@ void recording_process_audio(const int16_t *samples, size_t count) {
 void recording_poll() {
   if (state == RecordingState::Idle) return;
   if (state == RecordingState::Capturing) {
-    if (millis() - captureStarted >= CAPTURE_TIMEOUT_MS) fail("Audio capture timed out before a complete recording.");
+    if (millis() - captureStarted >= CAPTURE_TIMEOUT_MS) {
+      REPORT_ERROR(ErrorCode::RecordingTimeout, 0, captured, AudioCaptureConfig::WINDOW_SAMPLES);
+      fail("Audio capture timed out before a complete recording.");
+    }
     return;
   }
   if (packetBytes == 0) queuePacket();
@@ -222,6 +230,7 @@ void recording_poll() {
     }
   }
   if (recording_is_busy() && millis() - lastProgress >= TX_STALL_MS) {
+    REPORT_ERROR(ErrorCode::RecordingTransfer, 0, packetSent, packetBytes);
     // Free any remaining clip even if the receiver disconnects mid-packet.
     finish();
   }
@@ -237,5 +246,8 @@ void recording_report_status() {
                 static_cast<unsigned>(AudioCaptureConfig::WINDOW_SAMPLES));
 }
 void recording_capture_error() {
-  if (state == RecordingState::Capturing) fail("I2S read failed during recording; sample discarded.");
+  if (state == RecordingState::Capturing) {
+    REPORT_ERROR(ErrorCode::RecordingAudio);
+    fail("I2S read failed during recording; sample discarded.");
+  }
 }

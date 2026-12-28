@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include "diagnostics/error_manager.h"
 #include <Adafruit_GFX.h>
 #include <string.h>
 
@@ -22,7 +23,7 @@ void run(const char *label) {
   setQuietDisplayTimer(true);
   Adafruit_GFX *screen = getDisplayGraphics();
   if (screen == nullptr) {
-    Serial.println("Display: not initialized.");
+    REPORT_ERROR(ErrorCode::DisplayUnavailable);
     return;
   }
   screen->fillScreen(0x00);
@@ -35,7 +36,7 @@ void run(const char *label) {
                     (MONITOR_HEIGHT - 0x08) / 2);
   screen->print(phrase);
   if (!requestDisplayFrame()) {
-    Serial.println("Display: could not queue the voice command.");
+    REPORT_ERROR(ErrorCode::DisplayRequest);
   }
 }
 const CommandHandler handler{"voice", CommandTarget::Display, run};

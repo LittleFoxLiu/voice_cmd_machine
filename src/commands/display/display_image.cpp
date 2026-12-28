@@ -2,6 +2,7 @@
 #include "control/microphone_control.h"
 
 #include <Arduino.h>
+#include "diagnostics/error_manager.h"
 #include <Adafruit_GFX.h>
 
 #include "output/display_control.h"
@@ -22,7 +23,7 @@ void run() {
   setQuietDisplayTimer(true);
   Adafruit_GFX *screen = getDisplayGraphics();
   if (screen == nullptr) {
-    Serial.println("Display: not initialized.");
+    REPORT_ERROR(ErrorCode::DisplayUnavailable);
     return;
   }
   screen->fillScreen(0);
@@ -31,7 +32,7 @@ void run() {
                      IMAGE, IMAGE_WIDTH, IMAGE_HEIGHT, 1);
 
   if (!requestDisplayFrame()) {
-    Serial.println("Display: could not queue the bitmap test.");
+    REPORT_ERROR(ErrorCode::DisplayRequest);
   }
 }
 // Automatically registered; no central declaration or list entry is needed.

@@ -1,5 +1,6 @@
 // ESP32 BLE client: light-bar discovery, encrypted GATT writes and one radio worker.
 #include "ble_internal.h"
+#include "diagnostics/error_manager.h"
 #include "bluetooth/ble_config.h"
 #include <Arduino.h>
 #include <NimBLEDevice.h>
@@ -49,7 +50,10 @@ bool writePacket(const Packet &packet, const CommandJob *job = nullptr) {
   if (!characteristic || (!characteristic->canWrite() && !characteristic->canWriteNoResponse())) return false;
   if (packet.reply != Reply::None && !feedbackReady) return false;
   uint8_t wire[Config::MAX_FRAME_BYTES]; memcpy(wire, packet.bytes, packet.size);
-  if (packet.encrypted && esp_aes_crypt_ecb(&encryptContext, ESP_AES_ENCRYPT, packet.bytes, wire) != 0) { transportError(Crypto); return false; }
+  if (packet.encrypted) {
+    const int result = esp_aes_crypt_ecb(&encryptContext, ESP_AES_ENCRYPT, packet.bytes, wire);
+    if (result != 0) { transportError(Crypto, result); return false; }
+  }
   if (packet.reply != Reply::None) xQueueReset(replies);
   const uint32_t sentAt = millis();
   // Re-check after local encoding and before entering a possibly blocking GATT write.
@@ -64,14 +68,18 @@ bool writePacket(const Packet &packet, const CommandJob *job = nullptr) {
     RawReply reply;
     if (xQueueReceive(replies, &reply, 0) == pdTRUE) {
       uint8_t plain[0x10];
-      if (esp_aes_crypt_ecb(&decryptContext, ESP_AES_DECRYPT, reply.bytes, plain) != 0) return false;
-      for (size_t i = 0; i + 5 <= sizeof(plain); ++i) if (memcmp(plain + i, "ERROR", 5) == 0) return false;
+      const int result = esp_aes_crypt_ecb(&decryptContext, ESP_AES_DECRYPT, reply.bytes, plain);
+      if (result != 0) { REPORT_ERROR(ErrorCode::BleCrypto, result); return false; }
+      for (size_t i = 0; i + 5 <= sizeof(plain); ++i) {
+        if (memcmp(plain + i, "ERROR", 5) == 0) { REPORT_ERROR(ErrorCode::BleRemoteError); return false; }
+      }
       const size_t length = strlen(tag);
       for (size_t i = 0; i + length <= sizeof(plain); ++i) if (memcmp(plain + i, tag, length) == 0) return true;
     }
     vTaskDelay(YIELD_TICKS);
   }
-  transportError(Acknowledgement); return false;
+  transportError(Acknowledgement, 0, millis() - sentAt);
+  return false;
 }
 bool discover() {
   control = palette = rhythm = feedback = nullptr; feedbackReady = false;
@@ -101,9 +109,14 @@ void radioWorker(void *) {
       portENTER_CRITICAL(&scanLock); target = found; address = foundAddress; found = false; portEXIT_CRITICAL(&scanLock);
       if (target) {
         scanner->stop();
-        if (light->connect(address) && discover()) {
+        const bool connected = light->connect(address);
+        if (connected && discover()) {
           transportLightConnected(true); transportLastError(Ok);
-        } else { transportError(light->isConnected() ? Discovery : Connect); light->disconnect(); }
+        } else {
+          if (light->isConnected()) transportError(Discovery);
+          else transportError(Connect, connected ? 0 : light->getLastError());
+          light->disconnect();
+        }
         lastAttempt = millis(); attempted = true;
       } else if (!scanner->isScanning() && (!attempted || millis() - lastAttempt >= Config::CONNECT_RETRY_MS)) {
         if (!scanner->start(Config::SCAN_TIME_MS)) transportError(Scan);
@@ -149,19 +162,24 @@ void radioWorker(void *) {
 }
 } // namespace
 
-TransportError startLightBarLink() {
+TransportError startLightBarLink(int &driver) {
   replies = xQueueCreate(0x08, sizeof(RawReply));
   if (!replies) return Heap;
   esp_aes_init(&encryptContext); esp_aes_init(&decryptContext); cryptoReady = true;
-  if (esp_aes_setkey(&encryptContext, PROTOCOL_KEY, 0x80) != 0 ||
-      esp_aes_setkey(&decryptContext, PROTOCOL_KEY, 0x80) != 0) return Crypto;
+  driver = esp_aes_setkey(&encryptContext, PROTOCOL_KEY, 0x80);
+  if (driver == 0) driver = esp_aes_setkey(&decryptContext, PROTOCOL_KEY, 0x80);
+  if (driver != 0) return Crypto;
   light = NimBLEDevice::createClient();
   if (!light) return Heap;
   light->setClientCallbacks(&clientCallbacks, false); light->setConnectTimeout(Config::CONNECT_TIMEOUT_MS); light->setConnectRetries(0);
   light->setConnectionParams(0x0C, 0x10, 0, 0x0190);
   scanner = NimBLEDevice::getScan(); scanner->setScanCallbacks(&scanCallbacks); scanner->setActiveScan(false);
   scanner->setInterval(0xA0); scanner->setWindow(0x30); scanner->setMaxResults(0);
-  if (xTaskCreate(radioWorker, "ble-light", Config::WORKER_STACK_BYTES, nullptr, 1, &workerHandle) != pdPASS) return Worker;
+  const auto created = xTaskCreate(radioWorker, "ble-light", Config::WORKER_STACK_BYTES, nullptr, 1, &workerHandle);
+  if (created != pdPASS) {
+    driver = created;
+    return Worker;
+  }
   return Ok;
 }
 void resetLightBarLink() {

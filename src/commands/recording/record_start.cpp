@@ -1,6 +1,5 @@
 #include "control/command_handler.h"
 
-#include <Arduino.h>
 #include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -8,16 +7,17 @@
 
 #include "voice/recording.h"
 #include "commands/voice_test.h"
+#include "diagnostics/error_manager.h"
 
 namespace {
 constexpr size_t MAX_ARGUMENT_BYTES = 0x60;
 void usage() {
-  Serial.println("Usage: record <label> [positive_sample_number]");
+  REPORT_ERROR(ErrorCode::RecordArguments);
 }
 
 void run(const char *arguments) {
   if (voiceTestIsBusy()) {
-    Serial.println("Recording: voice test is busy; retry afterward.");
+    REPORT_ERROR(ErrorCode::TestBusy);
     return;
   }
   if (arguments == nullptr || arguments[0] == '\0' ||

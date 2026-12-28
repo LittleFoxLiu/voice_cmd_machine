@@ -1,6 +1,7 @@
 #include "output/monitor.h"
 
 #include <Arduino.h>
+#include "diagnostics/error_manager.h"
 #include "output/log.h"
 #include <Wire.h>
 #include <Adafruit_SH110X.h>
@@ -36,8 +37,9 @@ bool sendDisplayPacket(uint8_t control, const uint8_t *data, size_t count) {
   if (controlWritten && written == count && error == 0) {
     return true;
   }
-  Serial.printf("Display: I2C transfer failed (code %u, %u/%u bytes queued).\n",
-                error, static_cast<unsigned>(written), static_cast<unsigned>(count));
+  const ErrorCode cause = !controlWritten ? ErrorCode::DisplayControlByte :
+                          written != count ? ErrorCode::DisplayShortWrite : ErrorCode::DisplayTransfer;
+  REPORT_ERROR(cause, error, written, count);
   return false;
 }
 
@@ -47,6 +49,7 @@ bool initializeDisplay() {
   displayReady = false;
   delay(100);  // Let the OLED supply settle before sending initialization commands.
   if (!Wire.begin(DISPLAY_SDA_PIN, DISPLAY_SCL_PIN, DISPLAY_I2C_FREQUENCY)) {
+    REPORT_ERROR(ErrorCode::DisplayBusInit);
     Serial.println("Display: I2C initialization failed.");
     return false;
   }
@@ -55,6 +58,7 @@ bool initializeDisplay() {
   // Wire is already configured on GPIO3/GPIO4 before library initialization.
   const bool initialized = display.begin(DISPLAY_I2C_ADDRESS, false);
   if (!initialized) {
+    REPORT_ERROR(ErrorCode::DisplayInit);
     Serial.println("Display initialization failed.");
     return false;
   }

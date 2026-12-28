@@ -2,17 +2,19 @@
 
 #include <Arduino.h>
 
+#include "bluetooth/ble_bridge.h"
+#include "commands/voice_test.h"
 #include "control/commands.h"
-#include "output/display_control.h"
 #include "control/microphone_control.h"
+#include "diagnostics/error_manager.h"
+#include "diagnostics/system_monitor.h"
 #include "input/serial_input.h"
+#include "output/display_control.h"
 #include "output/led.h"
 #include "output/log.h"
 #include "output/monitor.h"
 #include "voice/recording.h"
 #include "voice/voice_model.h"
-#include "commands/voice_test.h"
-#include "bluetooth/ble_bridge.h"
 
 namespace {
 constexpr unsigned long LOOP_YIELD_MS = 0x01;
@@ -29,6 +31,7 @@ void initializeFlowControl() {
   voice_model_init();
   if (!Bluetooth::initialize()) Serial.println("BLE: initialization failed; voice/OLED remain available.");
   initializeMicrophoneControl();
+  Diagnostics::initializeMonitor();
   flowStarted = true;
 }
 
@@ -49,8 +52,11 @@ void updateFlowControl() {
   handleMicrophoneControl();
   // Display diagnostics must not appear inside a partial binary recording frame.
   if (!recording_binary_frame_active()) updateDisplayControl();
-  // Drain ordinary text even when no trace command has ever run.
-  if (!recording_is_busy() && !recording_binary_frame_active()) updateLog();
+  Diagnostics::updateMonitor();
+  if (!recording_is_busy() && !recording_binary_frame_active()) {
+    Diagnostics::processErrors();
+    updateLog();
+  }
   recording_poll();
   delay(LOOP_YIELD_MS);
 }

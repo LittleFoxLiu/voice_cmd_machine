@@ -1,4 +1,5 @@
 #include "input/audio_capture.h"
+#include "diagnostics/error_manager.h"
 
 #include <ESP_I2S.h>
 
@@ -34,6 +35,7 @@ bool discardOverflow() {
     if ((status != ESP_OK && status != ESP_ERR_TIMEOUT) || bytes == 0) break;
   }
   lastError = ESP_FAIL;
+  REPORT_ERROR(ErrorCode::MicrophoneOverflow, lastError);
   return true;
 }
 }
@@ -47,6 +49,7 @@ bool audio_capture_init() {
   if (!microphone.begin(I2S_MODE_STD, AudioCaptureConfig::SAMPLE_RATE_HZ,
                         I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO)) {
     lastError = microphone.lastError();
+    REPORT_ERROR(ErrorCode::MicrophoneInit, lastError);
     microphone.end();
     return false;
   }
@@ -65,18 +68,21 @@ bool audio_capture_init() {
   }
   if (status != ESP_OK) {
     lastError = status;
+    REPORT_ERROR(ErrorCode::MicrophoneInit, status);
     // I2SClass::end() first disables RX and returns early if it is already
     // stopped. Restore its expected running state before library teardown.
     if (rxStopped) {
       const esp_err_t restored = i2s_channel_enable(microphone.rxChan());
       if (restored != ESP_OK) {
         lastError = restored;
+        REPORT_ERROR(ErrorCode::MicrophoneShutdown, restored);
         recoveryBlocked = true;
         Serial.println("INMP441: I2S cleanup could not restore RX; reset the board before retrying.");
         return false;
       }
     }
     if (!microphone.end()) {
+      REPORT_ERROR(ErrorCode::MicrophoneShutdown, microphone.lastError());
       recoveryBlocked = true;
       Serial.println("INMP441: I2S cleanup failed; reset the board before retrying.");
     }
@@ -101,11 +107,13 @@ size_t audio_capture_read(int16_t *samples, size_t capacity) {
                                            requested * sizeof(StereoFrame), &bytesRead, 0);
   if (result != ESP_OK && result != ESP_ERR_TIMEOUT) {
     lastError = result;
+    REPORT_ERROR(ErrorCode::MicrophoneRead, result);
     return 0;
   }
   if (discardOverflow()) return 0;
   if (bytesRead % sizeof(StereoFrame) != 0) {
     lastError = ESP_FAIL;
+    REPORT_ERROR(ErrorCode::MicrophoneAlignment, lastError, bytesRead, sizeof(StereoFrame));
     return 0;
   }
   lastError = ESP_OK;
@@ -122,6 +130,7 @@ void audio_capture_stop() {
   if (initialized && !microphone.end()) {
     lastError = microphone.lastError();
     recoveryBlocked = true;
+    REPORT_ERROR(ErrorCode::MicrophoneShutdown, lastError);
     Serial.println("INMP441: I2S shutdown failed; reset the board before retrying.");
   }
   initialized = false;

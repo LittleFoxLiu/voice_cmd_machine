@@ -9,7 +9,7 @@ enum TransportError : uint8_t {
   Ok, Heap, Init, Worker, Scan, Connect, Discovery, Write,
   Acknowledgement, Crypto, Cancelled
 };
-void transportError(TransportError code);
+void transportError(TransportError code, int driver = 0, uint32_t elapsed = 0);
 void transportLastError(TransportError code);
 void transportLightConnected(bool connected);
 void transportLaptopConnected(bool connected);
@@ -19,7 +19,6 @@ void transportMusicLevel(uint8_t level);
 bool transportJobCurrent(const CommandJob &job);
 bool takeTransportCommand(CommandJob &job);
 bool transportCommandPending();
-bool transportMusicSample(MusicSample &sample, uint32_t &at);
 void transportPublishStatus(const Profile &desired, LightCommand command);
 
 TransportError startLaptopLink();
@@ -29,7 +28,7 @@ bool takeLaptopSong(SongInfo &song);
 bool takeLaptopSongProgress(uint8_t &percent);
 void laptopPublishStatus(uint8_t *bytes, size_t count, bool connected);
 
-TransportError startLightBarLink();
+TransportError startLightBarLink(int &driver);
 // Called only if startup failed, before the radio worker can run.
 void resetLightBarLink();
 } // namespace Bluetooth

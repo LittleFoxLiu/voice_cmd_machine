@@ -26,3 +26,5 @@ bool requestDisplayMode(const uint8_t *commands, size_t count);
 // Retries are deferred to later passes so microphone polling can continue.
 void updateDisplayControl();
 bool displayUpdatePending();
+// Main-loop only. Valid while a frame, page update or mode request is pending.
+uint32_t displayRequestedAt();

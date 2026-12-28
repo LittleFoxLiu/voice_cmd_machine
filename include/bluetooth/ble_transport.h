@@ -13,4 +13,6 @@ bool publishCommand(const CommandJob &job);
 bool takeSongInfo(SongInfo &song);
 bool takeSongProgress(uint8_t &percent);
 TransportStatus transportStatus();
+// Copies the latest level and timestamp under the laptop link lock.
+bool transportMusicSample(MusicSample &sample, uint32_t &at);
 } // namespace Bluetooth

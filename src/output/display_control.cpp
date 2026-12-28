@@ -1,6 +1,7 @@
 ﻿#include "output/display_control.h"
 
 #include <Arduino.h>
+#include "diagnostics/error_manager.h"
 #include <string.h>
 
 #include "output/display_config.h"
@@ -31,6 +32,7 @@ uint8_t modeCommands[MAX_MODE_COMMANDS] = {};
 size_t modeCount = 0;
 uint8_t failedAttempts = 0;
 unsigned long lastFailureAt = 0;
+uint32_t requestedAt = 0;
 bool retryPending = false;
 bool animationActive = false;
 bool keepVisible = false;
@@ -81,6 +83,7 @@ bool requestDisplayFrame(DisplayFrame kind) {
   // Commands only queue work. Scan the latest framebuffer on the scheduled
   // display pass, after microphone service; replaced requests need no scan.
   finishUpdate();
+  requestedAt = millis();
   phase = UpdatePhase::PrepareFrame;
   return true;
 }
@@ -95,6 +98,7 @@ bool requestDisplayPages(size_t firstPage, size_t pageCount) {
   possibleContent = combine(possibleContent, transferRegion);
   frameOffset = firstPage * MONITOR_WIDTH;
   keepVisible = true;
+  requestedAt = millis();
   phase = UpdatePhase::Pixels;
   return true;
 }
@@ -110,6 +114,7 @@ bool requestDisplayMode(const uint8_t *commands, size_t count) {
   possibleContent = FULL_REGION;
   memcpy(modeCommands, commands, count);
   modeCount = count;
+  requestedAt = millis();
   phase = UpdatePhase::Mode;
   return true;
 }
@@ -166,11 +171,12 @@ void updateDisplayControl() {
     if (++failedAttempts >= MAX_TRANSFER_ATTEMPTS) {
       animationActive = false;
       finishUpdate();
-      Serial.println("Display: update failed; request a new display command to retry.");
+      REPORT_ERROR(ErrorCode::DisplayRetries, 0, MAX_TRANSFER_ATTEMPTS, MAX_TRANSFER_ATTEMPTS);
     }
   }
 }
 
 bool displayAnimationActive() { return animationActive; }
 bool displayTransferKeepsPanelOn() { return keepVisible && phase != UpdatePhase::Idle; }
+uint32_t displayRequestedAt() { return requestedAt; }
 bool displayUpdatePending() { return phase != UpdatePhase::Idle; }

@@ -1,10 +1,10 @@
 #include "control/commands.h"
 
-#include <Arduino.h>
 #include <stddef.h>
 #include <string.h>
 
 #include "control/command_handler.h"
+#include "diagnostics/error_manager.h"
 
 namespace {
 // Initialized on first use, so command files can register in any startup order.
@@ -50,14 +50,14 @@ void executeCommand(const char *command, const char *arguments) {
        handler = handler->next) {
     if (strcmp(command, handler->name) == 0) {
       if (match != nullptr) {
-        Serial.println("Duplicate command name.");
+        REPORT_ERROR(ErrorCode::DuplicateCommand);
         return;
       }
       match = handler;
     }
   }
   if (match == nullptr) {
-    Serial.println("Unknown command.");
+    REPORT_ERROR(ErrorCode::UnknownCommand);
     return;
   }
 

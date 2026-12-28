@@ -105,6 +105,8 @@ check the running model's allocation, feature dimensions and FFT settings.
 | `src/bluetooth/light_bar_link.cpp` | Light-bar discovery, GATT writes and radio worker |
 | `src/bluetooth/light_protocol.cpp` | Light-bar packets and version-2 song metadata decoding |
 | `src/commands/voice/voice_log.cpp` | Controls detailed voice traces |
+| `src/diagnostics/` | Tracks errors and checks subsystem progress without triggering recovery |
+| `src/commands/diagnostics/` | Registers diagnostic queries on an independent command target |
 | `src/output/log.cpp` | Queues serial text and retries partial writes |
 | `scripts/test_recording.ps1` | Native regression groups, compiled only on request |
 
@@ -134,7 +136,8 @@ Startup initializes serial, the LED, the display, the model and Bluetooth
 before microphone capture. Each loop services the microphone, reads up to
 64 serial bytes, polls live recognition when available, updates active commands
 and services the BLE mailbox. The second microphone service precedes one OLED
-step, a queued serial write when eligible, recording progress and a brief yield.
+step and a diagnostic tick. Outside recording, up to one error enters the shared
+serial queue before its usual write attempt. Recording progress and a brief yield follow.
 A partially transmitted recording packet defers operations that can print text.
 
 Display commands draw into the single 1,024-byte framebuffer. The controller
@@ -260,6 +263,13 @@ removed. The old experiment programs and pre-cleanup source are preserved in
 Earlier reports in `docs/` describe archived experiments, not available commands
 in this checkout. Current OLED measurements are in [the display results](docs/OLED_PERFORMANCE.md).
 
+## Firmware diagnostics
+
+Enter `errorstatus` for totals, `errorlast` for the latest event, `errorclear` to
+clear diagnostic history, or `systemstatus` for current subsystem activity.
+The [diagnostics guide](docs/DIAGNOSTICS.md) lists error numbers, thresholds,
+serial behavior and limits. An age warning alone never rejects a prediction.
+
 ## Serial file logging and opt-in voice diagnosis
 
 PlatformIO's built-in `log2file` filter is enabled in `platformio.ini`. Opening the
@@ -297,7 +307,8 @@ stop that session before starting another. Close the monitor before dataset
 recording or upload so another tool can use COM13.
 
 During `vlog`, the serial monitor and its file show detailed voice trace rows,
-trace markers, `vstat`, `voicestatus`, stale-inference notices and direct errors.
+trace markers, `vstat`, `voicestatus`, explicit diagnostic replies and direct
+protocol errors. Automatic error lines wait until trace focus ends.
 The firmware suppresses ordinary output, including duplicate voice summaries,
 OLED acknowledgements, microphone updates and BLE status text. Those messages
 do not occupy queue slots, increase drop counts or replay later. The commands
@@ -314,7 +325,8 @@ flow_control.cpp -> updateLog() -> USB serial -> PlatformIO log2file
 The shared queue holds eight entries of up to 224 bytes each, including line
 endings. Each eligible loop checks USB space and tries one write. Short writes
 resume from the unsent byte. Recording pauses the queue until the binary transfer
-ends. Errors can still print directly and may appear before older queued text.
+ends. Startup failures, critical audio cleanup failures and `LOG_ERROR`
+responses can still print directly and may appear before older queued text.
 
 `vstat` reports shared queue occupancy in `pending`, trace counts in `received`
 and `dropped`, and ordinary messages rejected since boot in `message_drops`.
@@ -327,8 +339,8 @@ blocking gate, audio-window end/age, feature/inference time, newly computed rows
 duplicate state and capture epoch. The `duplicate` field describes the gate before
 dispatch. A newly accepted label reports zero. `cooldown_ms` reports remaining block time
 before that result; `cooldown` identifies blocked mapped predictions. An
-accepted result means command dispatch, not optical display completion. Failed,
-stale or invalidated jobs may only appear in existing rate-limited error text.
+accepted result means command dispatch, not optical display completion. Worker failures and old live results can generate rate-limited diagnostics.
+An invalidated job need not generate a trace row.
 Reject-label results remain suppressed outside an enabled trace.
 
 Live recognition needs two matching qualifying results from B=37.890625% through

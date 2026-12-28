@@ -2,6 +2,7 @@
 #include "control/command_handler.h"
 
 #include <Arduino.h>
+#include "diagnostics/error_manager.h"
 #include "output/log.h"
 
 #include "control/commands.h"
@@ -34,26 +35,26 @@ void finishTest() {
   captured = 0;
 }
 
-void failTest(const char *message) {
+void failTest(ErrorCode code) {
   finishTest();
-  Serial.printf("Test: %s.\n", message);
+  REPORT_ERROR(code);
 }
 
 void run() {
   if (voiceTestIsBusy()) {
-    Serial.println("Test: already in progress.");
+    REPORT_ERROR(ErrorCode::TestBusy);
     return;
   }
   if (recording_is_busy()) {
-    Serial.println("Test: dataset recording is busy; retry afterward.");
+    REPORT_ERROR(ErrorCode::RecordingBusy);
     return;
   }
   if (!microphoneControlReadyForRecording()) {
-    Serial.println("Test: microphone is unavailable or warming up.");
+    REPORT_ERROR(ErrorCode::CaptureUnavailable);
     return;
   }
   if (!voice_model_is_enabled() || !voice_model_begin_test()) {
-    Serial.println("Test: a working trained model is required.");
+    REPORT_ERROR(ErrorCode::TestModel);
     return;
   }
   captured = 0;
@@ -66,11 +67,11 @@ void run() {
 void update() {
   if (!voiceTestIsBusy()) return;
   if (recording_is_busy()) {
-    failTest("cancelled because dataset recording took over");
+    failTest(ErrorCode::TestInterrupted);
     return;
   }
   if (!microphoneControlReadyForRecording()) {
-    failTest("microphone became unavailable");
+    failTest(ErrorCode::CaptureUnavailable);
     return;
   }
   const unsigned long now = millis();
@@ -84,7 +85,7 @@ void update() {
     return;
   }
   if (phase == TestPhase::Capturing) {
-    if (now - phaseStartedAt >= CAPTURE_TIMEOUT_MS) failTest("audio capture timed out");
+    if (now - phaseStartedAt >= CAPTURE_TIMEOUT_MS) failTest(ErrorCode::TestTimeout);
     return;
   }
   VoicePrediction prediction = {};
@@ -101,9 +102,9 @@ void update() {
                     static_cast<unsigned long>(prediction.inference_us));
     }
   } else if (status == VoiceModelTestStatus::Failed) {
-    failTest("feature extraction or model inference failed");
+    failTest(ErrorCode::TestInference);
   } else if (now - phaseStartedAt >= INFERENCE_TIMEOUT_MS) {
-    failTest("model inference timed out");
+    failTest(ErrorCode::TestInferenceTimeout);
   }
 }
 
@@ -126,5 +127,5 @@ void processVoiceTestAudio(const int16_t *samples, size_t count) {
 }
 
 void voiceTestCaptureError() {
-  if (voiceTestIsBusy()) failTest("microphone capture failed; clip discarded");
+  if (voiceTestIsBusy()) failTest(ErrorCode::TestCapture);
 }

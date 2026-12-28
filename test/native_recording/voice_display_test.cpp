@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include "diagnostics/error_manager.h"
 #include <Adafruit_GFX.h>
 #include <U8g2_for_Adafruit_GFX.h>
 #include <cassert>
@@ -207,7 +208,7 @@ int main() {
   const unsigned beforeError = completedFrames;
   input("song Demo|Artist\n"); stepDisplay(); failedChunksRemaining = 3; finishDisplay();
   assert(!displayOn && completedFrames == beforeError && failedChunksRemaining == 0);
-  assert(Serial.logs.back().find("update failed") != std::string::npos);
+  assert(Diagnostics::statistics().last.code == ErrorCode::DisplayRetries);
   input("song Demo|Artist\n"); finishDisplay(); assert(displayOn && completedFrames == beforeError + 1);
 
   // Failed final power-on commands also use deferred, bounded retries.
@@ -216,7 +217,7 @@ int main() {
   failedModesRemaining = 3; finishDisplay(); assert(!displayOn && failedModesRemaining == 0);
   input("dark\n"); finishDisplay(); assert(!displayOn);
 
-  input("ahh\n"); assert(Serial.logs.back() == "Unknown command.");
+  input("ahh\n"); assert(Diagnostics::statistics().last.code == ErrorCode::UnknownCommand);
   assert(!displayUpdatePending() && !ledOn && pinWrites == beforeLED + 1);
   // FOXZ starts through the dispatcher, then waits for each completed transfer.
   input("foxz\n");

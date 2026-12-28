@@ -3,10 +3,11 @@
 #include <Arduino.h>
 #include "output/log.h"
 
+SerialQueueStatus serialQueueStatus() { return {}; }
 bool serialTraceFocused() { return false; }
 
 bool queueSerialText(const char *text, SerialTextKind kind) {
-  assert(text && kind == SerialTextKind::Message);
+  assert(text && kind != SerialTextKind::Trace);
   Serial.logs.emplace_back(text);
   return true;
 }
